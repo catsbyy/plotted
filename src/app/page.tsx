@@ -312,7 +312,8 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                   <option value="square">Square (2048 × 2048)</option>
                   <option value="portrait">Portrait (A4 print)</option>
                   <option value="landscape">Landscape (wallpaper)</option>
-                  <option value="phone">Phone (wallpaper)</option>
+                  {/* The "phone" format works but is hidden for now. To bring it back:
+                  <option value="phone">Phone (wallpaper)</option> */}
                 </select>
                 <label
                   title="Downloads the PNG at double resolution"
