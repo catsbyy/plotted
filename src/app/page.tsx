@@ -3,9 +3,11 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChessArtCanvas, type ChessArtCanvasHandle } from "@/components/ChessArtCanvas";
 import { GameImport } from "@/components/GameImport";
+import { PlaybackControls } from "@/components/PlaybackControls";
 import { PosterTextEditor } from "@/components/PosterTextEditor";
-import { ChevronIcon, selectCls } from "@/components/ui";
-import { parsePgn, parsePgnTags, type ArtStyle, type Format, type TextMode } from "@/lib/chessArt";
+import { StylePicker } from "@/components/StylePicker";
+import { selectCls } from "@/components/ui";
+import { parsePgn, parsePgnTags, type ArtStyle, type Format, type Move, type TextMode } from "@/lib/chessArt";
 import { defaultPosterText, type PosterText } from "@/lib/posterText";
 
 const SAMPLE_GAMES: { label: string; pgn: string }[] = [
@@ -160,7 +162,6 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
   const [style, setStyle] = useState<ArtStyle>("neon");
   const [customText, setCustomText] = useState<Partial<PosterText>>({}); // only the fields the user edited
   const [textMode, setTextMode] = useState<TextMode>("full");
-  const [pgnHelpOpen, setPgnHelpOpen] = useState(false);
 
   // Playback state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -174,19 +175,20 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
     document.documentElement.classList.toggle("light", next === "light");
   };
 
-  const { movesCount, defaultText, error } = useMemo<{
-    movesCount: number;
+  const { moves, defaultText, error } = useMemo<{
+    moves: Move[] | null;
     defaultText: PosterText | null;
     error: string | null;
   }>(() => {
     try {
       const game = parsePgn(pgn);
-      return { movesCount: game.moves.length, defaultText: defaultPosterText(game), error: null };
+      return { moves: game.moves, defaultText: defaultPosterText(game), error: null };
     } catch (e) {
-      return { movesCount: 0, defaultText: null, error: e instanceof Error ? e.message : "Failed to parse PGN." };
+      return { moves: null, defaultText: null, error: e instanceof Error ? e.message : "Failed to parse PGN." };
     }
   }, [pgn]);
 
+  const movesCount = moves?.length ?? 0;
   const text = useMemo(() => defaultText && { ...defaultText, ...customText }, [defaultText, customText]);
 
   // Loads another game, whose poster must not inherit the text of the previous one
@@ -194,6 +196,11 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
     if (next === pgn) return;
     setPgn(next);
     setCustomText({});
+  };
+
+  const editPgn = (next: string) => {
+    if (isSameGame(pgn, next)) setPgn(next);
+    else loadGame(next);
   };
 
   // Reset playback when PGN/format/style changes (the canvas stops its own animation)
@@ -227,9 +234,6 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
       <div className="mx-auto w-full max-w-6xl">
         <div className="flex items-start justify-between gap-4">
           <header className="flex flex-col gap-3">
-            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-white/10 bg-white/60 px-3 py-1 text-xs font-medium text-zinc-700 shadow-sm backdrop-blur dark:border-white/10 dark:bg-white/5 dark:text-zinc-300">
-              PGN → Poster Art
-            </div>
             <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">Plotted</h1>
             <p className="max-w-2xl text-pretty text-sm leading-6 text-zinc-600 dark:text-zinc-300">
               Turn any chess game into a poster. Import a game or paste a PGN, choose a style, download your art.
@@ -246,99 +250,48 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
           </button>
         </div>
 
-        <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[420px_1fr]">
+        <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[420px_1fr]">
           <section className="rounded-2xl border border-white/10 bg-white/70 p-4 shadow-sm backdrop-blur dark:bg-white/5">
-            <GameImport pgn={pgn} onImport={loadGame} />
+            <div className="border-b border-black/10 pb-4 dark:border-white/10">
+              <GameImport pgn={pgn} onImport={loadGame} onPgnEdit={editPgn} />
 
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold tracking-tight">PGN</h2>
-              <div className="text-xs text-zinc-600 dark:text-zinc-300">
-                {error ? "Invalid PGN" : `Parsed ${movesCount} half-moves`}
+              {error ? (
+                <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200">
+                  {error}
+                </p>
+              ) : null}
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {SAMPLE_GAMES.map((game) => (
+                  <button
+                    key={game.label}
+                    type="button"
+                    onClick={() => loadGame(game.pgn)}
+                    className="rounded-full border border-black/10 bg-black/5 px-3 py-1 text-xs text-zinc-500 transition hover:border-black/20 hover:text-zinc-700 dark:border-white/10 dark:bg-white/5 dark:text-zinc-400 dark:hover:border-white/20 dark:hover:text-zinc-200"
+                  >
+                    {game.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <textarea
-              value={pgn}
-              onChange={(e) => {
-                const next = e.target.value;
-                if (isSameGame(pgn, next)) setPgn(next);
-                else loadGame(next);
-              }}
-              spellCheck={false}
-              className="mt-3 h-64 w-full resize-none rounded-xl border border-zinc-200 bg-white/80 px-3 py-2 font-mono text-xs leading-5 text-zinc-900 outline-none ring-0 placeholder:text-zinc-400 focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/10 dark:border-white/10 dark:bg-black/30 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:ring-indigo-500/20"
-              placeholder="Paste PGN here…"
-            />
+            <div className="mt-4 flex flex-col gap-3">
+              <StylePicker moves={moves} value={style} onChange={setStyle} />
 
-            <div className="mt-2">
-              <button
-                type="button"
-                onClick={() => setPgnHelpOpen((v) => !v)}
-                className="flex items-center gap-1 text-xs text-zinc-500 transition hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200"
-              >
-                <ChevronIcon open={pgnHelpOpen} />
-                How to export your PGN
-              </button>
-
-              {pgnHelpOpen && (
-                <div className="mt-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-3 text-xs leading-5 text-zinc-600 dark:border-white/10 dark:bg-white/5 dark:text-zinc-300">
-                  <p className="mb-1 font-semibold text-zinc-700 dark:text-zinc-200">Chess.com</p>
-                  <ol className="mb-3 list-inside list-decimal space-y-0.5">
-                    <li>Open any game from your profile or the Analysis page</li>
-                    <li>
-                      Click the <span className="font-medium">⋯ menu</span> (top-right of the board)
-                    </li>
-                    <li>
-                      Select <span className="font-medium">Share &amp; Export → Export PGN</span>
-                    </li>
-                    <li>Copy all the text and paste it above</li>
-                  </ol>
-                  <p className="mb-1 font-semibold text-zinc-700 dark:text-zinc-200">Lichess</p>
-                  <ol className="list-inside list-decimal space-y-0.5">
-                    <li>Open a game from your profile</li>
-                    <li>
-                      Click <span className="font-medium">FEN &amp; PGN</span> in the left panel
-                    </li>
-                    <li>Copy the PGN section and paste it above</li>
-                  </ol>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-2 flex flex-wrap gap-2">
-              {SAMPLE_GAMES.map((game) => (
-                <button
-                  key={game.label}
-                  type="button"
-                  onClick={() => loadGame(game.pgn)}
-                  className="rounded-full border border-black/10 bg-black/5 px-3 py-1 text-xs text-zinc-500 transition hover:border-black/20 hover:text-zinc-700 dark:border-white/10 dark:bg-white/5 dark:text-zinc-400 dark:hover:border-white/20 dark:hover:text-zinc-200"
+              <div className="flex items-center gap-2">
+                <label htmlFor="poster-format" className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                  Format
+                </label>
+                <select
+                  id="poster-format"
+                  value={format}
+                  onChange={(e) => setFormat(e.target.value as Format)}
+                  className={selectCls}
                 >
-                  {game.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-3 flex flex-col gap-3">
-              {/* Format + Style selectors */}
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-                <div className="flex items-center gap-2">
-                  <label className="text-xs font-medium text-zinc-600 dark:text-zinc-300">Format</label>
-                  <select value={format} onChange={(e) => setFormat(e.target.value as Format)} className={selectCls}>
-                    <option value="square">Square (2048 × 2048)</option>
-                    <option value="portrait">Portrait (A4 print)</option>
-                    <option value="landscape">Landscape (wallpaper)</option>
-                  </select>
-                </div>
-                <div className="flex items-center gap-2">
-                  <label className="text-xs font-medium text-zinc-600 dark:text-zinc-300">Style</label>
-                  <select value={style} onChange={(e) => setStyle(e.target.value as ArtStyle)} className={selectCls}>
-                    <option value="neon">Neon</option>
-                    <option value="ink">Ink on Paper</option>
-                    <option value="blueprint">Blueprint</option>
-                    <option value="watercolor">Watercolour</option>
-                    <option value="mono">Monochrome</option>
-                    <option value="retro">Retro</option>
-                  </select>
-                </div>
+                  <option value="square">Square (2048 × 2048)</option>
+                  <option value="portrait">Portrait (A4 print)</option>
+                  <option value="landscape">Landscape (wallpaper)</option>
+                </select>
               </div>
 
               {text && (
@@ -352,47 +305,6 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                 />
               )}
 
-              {/* Playback controls */}
-              {movesCount > 0 && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={togglePlayback}
-                    aria-label={isPlaying ? "Pause" : "Play"}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 shadow-sm transition hover:bg-zinc-50 dark:border-white/10 dark:bg-white/5 dark:text-zinc-300 dark:hover:bg-white/10"
-                  >
-                    {isPlaying ? (
-                      <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
-                        <rect x="1.5" y="1.5" width="2.5" height="7" rx="0.5" />
-                        <rect x="6" y="1.5" width="2.5" height="7" rx="0.5" />
-                      </svg>
-                    ) : (
-                      <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
-                        <path d="M2 1.5l7 3.5-7 3.5V1.5z" />
-                      </svg>
-                    )}
-                  </button>
-                  <input
-                    type="range"
-                    min={0}
-                    max={movesCount}
-                    value={playbackMove ?? movesCount}
-                    onChange={(e) => handleScrub(Number(e.target.value))}
-                    className="min-w-0 flex-1 accent-indigo-500"
-                    style={{ touchAction: "none" }}
-                  />
-                  <span className="w-16 shrink-0 text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
-                    {playbackMove ?? movesCount}/{movesCount}
-                  </span>
-                  <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className={selectCls}>
-                    <option value={600}>Slow</option>
-                    <option value={300}>Normal</option>
-                    <option value={100}>Fast</option>
-                    <option value={30}>Very Fast</option>
-                  </select>
-                </div>
-              )}
-
               {/* Download */}
               <button
                 type="button"
@@ -404,18 +316,10 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
               </button>
             </div>
 
-            {error ? (
-              <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200">
-                {error}
-              </p>
-            ) : null}
           </section>
 
           <section className="rounded-2xl border border-white/10 bg-white/70 p-4 shadow-sm backdrop-blur dark:bg-white/5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold tracking-tight">Poster</h2>
-              <p className="text-xs text-zinc-600 dark:text-zinc-300">Opening name is inferred from PGN tags.</p>
-            </div>
+            <h2 className="text-sm font-semibold tracking-tight">Poster</h2>
             <div className="mt-3">
               <ChessArtCanvas
                 ref={canvasRef}
@@ -431,6 +335,17 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                 }}
               />
             </div>
+            {movesCount > 0 && (
+              <PlaybackControls
+                isPlaying={isPlaying}
+                position={playbackMove ?? movesCount}
+                movesCount={movesCount}
+                speed={speed}
+                onToggle={togglePlayback}
+                onSeek={handleScrub}
+                onSpeedChange={setSpeed}
+              />
+            )}
           </section>
         </div>
 

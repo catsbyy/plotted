@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PgnInput } from "@/components/PgnInput";
 import { inputCls } from "@/components/ui";
 import {
   createGamePager,
@@ -26,12 +27,28 @@ const segmentCls = (active: boolean) =>
 
 const segmentGroupCls = "flex w-fit rounded-lg bg-black/5 p-0.5 dark:bg-white/5";
 
+type Mode = "link" | "player" | "pgn";
+
+const MODES: { value: Mode; label: string }[] = [
+  { value: "link", label: "Link" },
+  { value: "player", label: "Username" },
+  { value: "pgn", label: "PGN" },
+];
+
 const RESULT_LABELS: Record<string, string> = { "1-0": "1–0", "0-1": "0–1", "1/2-1/2": "½–½" };
 
 type Results = { site: Site; username: string; games: GameSummary[]; done: boolean };
 
-export function GameImport({ pgn, onImport }: { pgn: string; onImport: (pgn: string) => void }) {
-  const [mode, setMode] = useState<"link" | "player">("link");
+export function GameImport({
+  pgn,
+  onImport,
+  onPgnEdit,
+}: {
+  pgn: string;
+  onImport: (pgn: string) => void;
+  onPgnEdit: (pgn: string) => void;
+}) {
+  const [mode, setMode] = useState<Mode>("link");
   const [link, setLink] = useState("");
   const [linkUsername, setLinkUsername] = useState("");
   const [site, setSite] = useState<Site>("chesscom");
@@ -114,27 +131,32 @@ export function GameImport({ pgn, onImport }: { pgn: string; onImport: (pgn: str
     );
   };
 
-  const switchMode = (next: "link" | "player") => {
+  const switchMode = (next: Mode) => {
     if (next === mode) return;
     cancel();
     setMode(next);
   };
 
   return (
-    <div className="mb-4 border-b border-black/10 pb-4 dark:border-white/10">
+    <div>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold tracking-tight">Import game</h2>
+        <h2 className="text-sm font-semibold tracking-tight">Game</h2>
         <div className={segmentGroupCls} role="group" aria-label="Import method">
-          <button type="button" aria-pressed={mode === "link"} onClick={() => switchMode("link")} className={segmentCls(mode === "link")}>
-            By link
-          </button>
-          <button type="button" aria-pressed={mode === "player"} onClick={() => switchMode("player")} className={segmentCls(mode === "player")}>
-            By username
-          </button>
+          {MODES.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={mode === value}
+              onClick={() => switchMode(value)}
+              className={segmentCls(mode === value)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {mode === "link" ? (
+      {mode === "link" && (
         <form onSubmit={submitLink} className="mt-3 flex flex-col gap-2">
           <div className="flex gap-2">
             <input
@@ -173,7 +195,9 @@ export function GameImport({ pgn, onImport }: { pgn: string; onImport: (pgn: str
             </>
           )}
         </form>
-      ) : (
+      )}
+
+      {mode === "player" && (
         <form onSubmit={submitPlayer} className="mt-3 flex flex-col gap-2">
           <div className={segmentGroupCls} role="group" aria-label="Site">
             {(["chesscom", "lichess"] as const).map((s) => (
@@ -210,6 +234,8 @@ export function GameImport({ pgn, onImport }: { pgn: string; onImport: (pgn: str
           </div>
         </form>
       )}
+
+      {mode === "pgn" && <PgnInput pgn={pgn} onChange={onPgnEdit} />}
 
       {mode === "player" && results && (
         <div className="mt-3 max-h-64 overflow-y-auto rounded-xl border border-zinc-200 dark:border-white/10">

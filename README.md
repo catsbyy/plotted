@@ -37,7 +37,7 @@ Turn any chess game into a poster. Import a game or paste a PGN, pick a style, d
 ## Features
 
 - **Game import** — load a game from a Chess.com or Lichess link, or enter a username and pick one from the list
-- **6 visual styles** — Neon, Ink on Paper, Blueprint, Watercolour, Monochrome, Retro
+- **6 visual styles** — Neon, Ink on Paper, Blueprint, Watercolour, Monochrome, Retro, each previewed on your own game
 - **Light & dark themes** — switch between clean minimal light mode and immersive dark mode
 - **Animated playback** — progressive line drawing with full timeline control:
 

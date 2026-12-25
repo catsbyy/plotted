@@ -266,9 +266,6 @@ export const ChessArtCanvas = forwardRef<
           }}
         />
       </div>
-      <p className="mt-3 text-center text-xs text-zinc-500 dark:text-zinc-400">
-        {parsed ? `Rendered ${parsed.moves.length} half-moves.` : "Paste a PGN to generate artwork."}
-      </p>
     </div>
   );
 });
