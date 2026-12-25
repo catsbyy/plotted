@@ -100,7 +100,16 @@ export type PosterMeta = {
 // full: header, footer with the moves and legend; noMoves: one column aligned to the board; none: board only
 export type TextMode = "full" | "noMoves" | "none";
 
-export type ArtStyle = "neon" | "ink" | "blueprint" | "watercolor" | "mono" | "retro";
+export type ArtStyle = "neon" | "ink" | "blueprint" | "watercolor" | "mono" | "retro" | "gold" | "custom";
+
+/** Hex colors (#rrggbb) of the "custom" style. */
+export type CustomColors = { background: string; white: string; black: string };
+
+export const DEFAULT_CUSTOM_COLORS: CustomColors = {
+  background: "#1f3a34",
+  white: "#f0e2c4",
+  black: "#e08a52",
+};
 
 export type Format = "square" | "portrait" | "landscape";
 
@@ -120,6 +129,7 @@ export type DrawOptions = {
   width: number;
   height: number;
   style?: ArtStyle; // default "neon"
+  colors?: CustomColors; // only used by the "custom" style
   poster: PosterMeta;
   textMode: TextMode;
   moveLimit?: number; // if set, only draw the first N moves
@@ -176,6 +186,16 @@ export type StyleTokens = {
   lineWidthMultiplier: number;
   knightBendBase: number;
   boardOverlay: string;
+  // Opening and endgame color of White, then of Black
+  playerGradient: [string, string, string, string];
+  // Set when both players share one color and only opacity shows the game phase
+  singleColour?: RGB;
+  // Set when each player has one flat color and only opacity shows the game phase
+  flatColours?: boolean;
+  // Metallic sheen along the lines
+  foil?: boolean;
+  // Draws capture markers without their halo
+  crispMarkers?: boolean;
 };
 
 const FONT_STACK = "ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial";
@@ -224,8 +244,127 @@ function makeGradRgb(openingHex: string, middleHex: string, endHex: string) {
   };
 }
 
-export function getTokens(style: ArtStyle): StyleTokens {
+function luminance({ r, g, b }: RGB) {
+  const [lr, lg, lb] = [r, g, b].map((v) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+}
+
+/** WCAG contrast ratio of two hex colors, from 1 (identical) to 21 (black on white). */
+export function contrastRatio(a: string, b: string) {
+  const [hi, lo] = [luminance(hexToRgb(a)), luminance(hexToRgb(b))].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+// One flat line color per player. Text and board use black or white, whichever reads better on the background.
+function customTokens({ background, white, black }: CustomColors): StyleTokens {
+  const onDark = contrastRatio(background, "#ffffff") >= contrastRatio(background, "#000000");
+  const neutral = hexToRgb(onDark ? "#ffffff" : "#141414");
+  const n = (alpha: number) => rgbToCss(neutral, alpha);
+  // With two colors, castling, mate and the legend icons belong to neither player
+  const oneColour = white.toLowerCase() === black.toLowerCase();
+  const marker = oneColour ? hexToRgb(white) : neutral;
+  const none = "rgba(0, 0, 0, 0)";
+  return {
+    bgBase: background,
+    bgGradientInner: none,
+    bgGradientOuter: none,
+    boardLight: n(onDark ? 0.07 : 0.03),
+    boardDark: n(onDark ? 0.025 : 0.07),
+    boardGrid: n(0.07),
+    boardBorder: n(0.16),
+    boardLabel: n(0.45),
+    compositeOperation: "source-over",
+    whiteBase: hexToRgb(white),
+    blackBase: hexToRgb(black),
+    shadowBlurScale: 0,
+    opacityRange: [0.18, 0.95],
+    gradientOpening: white,
+    gradientMiddle: white,
+    gradientEnd: white,
+    captureFill: (p) => rgbToCss(marker, 0.5 + p * 0.4),
+    captureShadow: () => none,
+    castleColour: rgbToCss(marker, 0.7),
+    castleShadow: none,
+    mateColour: rgbToCss(marker, 1),
+    mateShadow: none,
+    mateStroke: none,
+    titleColour: n(0.94),
+    subtitleColour: n(0.68),
+    chipBg: n(0.08),
+    chipBorder: n(0.18),
+    chipText: n(0.88),
+    footerPrimaryColour: n(0.76),
+    footerBodyColour: n(0.62),
+    posterBorderColour: n(0.14),
+    legendBg: n(0.05),
+    legendBorder: n(0.12),
+    legendTitleColour: n(0.9),
+    legendText: n(0.74),
+    lineWidthMultiplier: 1.0,
+    knightBendBase: 0.7,
+    boardOverlay: none,
+    playerGradient: [white, white, black, black],
+    singleColour: oneColour ? hexToRgb(white) : undefined,
+    flatColours: true,
+    crispMarkers: true,
+  };
+}
+
+export function getTokens(style: ArtStyle, colors: CustomColors = DEFAULT_CUSTOM_COLORS): StyleTokens {
   switch (style) {
+    case "custom":
+      return customTokens(colors);
+
+    case "gold": {
+      return {
+        bgBase: "#090c15",
+        bgGradientInner: "rgba(212, 175, 90, 0.07)",
+        bgGradientOuter: "rgba(0, 0, 0, 0)",
+        boardLight: "rgba(232, 205, 145, 0.045)",
+        boardDark: "rgba(232, 205, 145, 0.012)",
+        boardGrid: "rgba(212, 175, 90, 0.10)",
+        boardBorder: "rgba(212, 175, 90, 0.38)",
+        boardLabel: "rgba(212, 175, 90, 0.50)",
+        compositeOperation: "source-over",
+        whiteBase: { r: 243, g: 224, b: 170 },
+        blackBase: { r: 176, g: 116, b: 48 },
+        shadowBlurScale: 0,
+        opacityRange: [0.5, 1],
+        gradientOpening: "#c9a24a",
+        gradientMiddle: "#d9b866",
+        gradientEnd: "#f3e0aa",
+        captureFill: (p) => `rgba(217, 184, 102, ${(0.6 + p * 0.35).toFixed(3)})`,
+        captureShadow: () => "rgba(0, 0, 0, 0)",
+        castleColour: "rgba(250, 238, 205, 0.90)",
+        castleShadow: "rgba(0, 0, 0, 0)",
+        mateColour: "rgba(255, 246, 218, 1)",
+        mateShadow: "rgba(0, 0, 0, 0)",
+        mateStroke: "rgba(212, 175, 90, 0.60)",
+        titleColour: "rgba(240, 218, 162, 0.96)",
+        subtitleColour: "rgba(212, 185, 125, 0.72)",
+        chipBg: "rgba(212, 175, 90, 0.08)",
+        chipBorder: "rgba(212, 175, 90, 0.32)",
+        chipText: "rgba(240, 218, 162, 0.90)",
+        footerPrimaryColour: "rgba(230, 205, 145, 0.82)",
+        footerBodyColour: "rgba(212, 185, 125, 0.62)",
+        posterBorderColour: "rgba(212, 175, 90, 0.42)",
+        legendBg: "rgba(212, 175, 90, 0.05)",
+        legendBorder: "rgba(212, 175, 90, 0.24)",
+        legendTitleColour: "rgba(240, 218, 162, 0.92)",
+        legendText: "rgba(222, 196, 138, 0.78)",
+        lineWidthMultiplier: 0.75,
+        knightBendBase: 0.7,
+        boardOverlay: "rgba(0, 0, 0, 0)",
+        // Champagne for White, bronze for Black
+        playerGradient: ["#d8bb74", "#fbeec4", "#8a5a24", "#c4873a"],
+        foil: true,
+        crispMarkers: true,
+      };
+    }
+
     case "ink": {
       return {
         bgBase: "#f5f0e8",
@@ -266,6 +405,7 @@ export function getTokens(style: ArtStyle): StyleTokens {
         lineWidthMultiplier: 1.0,
         knightBendBase: 0.7,
         boardOverlay: "rgba(0, 0, 0, 0)",
+        playerGradient: ["#1e3a8a", "#6b21a8", "#92400e", "#7f1d1d"],
       };
     }
 
@@ -309,6 +449,7 @@ export function getTokens(style: ArtStyle): StyleTokens {
         lineWidthMultiplier: 1.0,
         knightBendBase: 0.7,
         boardOverlay: "rgba(0, 30, 80, 0.04)",
+        playerGradient: ["#e0f2fe", "#7dd3fc", "#7dd3fc", "#2563eb"],
       };
     }
 
@@ -352,6 +493,8 @@ export function getTokens(style: ArtStyle): StyleTokens {
         lineWidthMultiplier: 2.2,
         knightBendBase: 1.1,
         boardOverlay: "rgba(0, 0, 0, 0)",
+        // Same gradient for both players: the distinction comes from multiply layering, not hue
+        playerGradient: ["#bfdbfe", "#ddd6fe", "#ddd6fe", "#fecaca"],
       };
     }
 
@@ -395,6 +538,8 @@ export function getTokens(style: ArtStyle): StyleTokens {
         lineWidthMultiplier: 1.4,
         knightBendBase: 0.7,
         boardOverlay: "rgba(0, 0, 0, 0)",
+        // Teal → amber (White), magenta → amber (Black): both converge on amber in the endgame
+        playerGradient: ["#00f0b4", "#f0c000", "#f050a0", "#f0c000"],
       };
     }
 
@@ -438,6 +583,8 @@ export function getTokens(style: ArtStyle): StyleTokens {
         lineWidthMultiplier: 1.0,
         knightBendBase: 0.7,
         boardOverlay: "rgba(0, 0, 0, 0)",
+        playerGradient: ["#141414", "#141414", "#141414", "#141414"],
+        singleColour: { r: 20, g: 20, b: 20 },
       };
     }
 
@@ -483,41 +630,43 @@ export function getTokens(style: ArtStyle): StyleTokens {
         lineWidthMultiplier: 1.0,
         knightBendBase: 0.7,
         boardOverlay: "rgba(255,255,255,0.03)",
+        playerGradient: ["#2563eb", "#7c3aed", "#d97706", "#dc2626"],
       };
     }
   }
 }
 
-const PLAYER_GRADIENTS: Record<ArtStyle, [string, string, string, string]> = {
-  neon: ["#2563eb", "#7c3aed", "#d97706", "#dc2626"],
-  ink: ["#1e3a8a", "#6b21a8", "#92400e", "#7f1d1d"],
-  // Watercolour: same gradient both players — distinction comes from multiply layering, not hue
-  watercolor: ["#bfdbfe", "#ddd6fe", "#ddd6fe", "#fecaca"],
-  blueprint: ["#e0f2fe", "#7dd3fc", "#7dd3fc", "#2563eb"],
-  // Mono: flat dark — no colour gradient, no player distinction
-  mono: ["#141414", "#141414", "#141414", "#141414"],
-  // Retro: teal → amber (white), magenta → amber (black) — both converge on amber endgame
-  retro: ["#00f0b4", "#f0c000", "#f050a0", "#f0c000"],
-};
-
-function getMoveGradientRgb(progress: number, color: "w" | "b", style: ArtStyle): RGB {
+function getMoveGradientRgb(progress: number, color: "w" | "b", tokens: StyleTokens): RGB {
   const t = Math.min(1, Math.max(0, progress));
-  const [wOpen, wEnd, bOpen, bEnd] = PLAYER_GRADIENTS[style];
+  const [wOpen, wEnd, bOpen, bEnd] = tokens.playerGradient;
   const [openHex, endHex] = color === "w" ? [wOpen, wEnd] : [bOpen, bEnd];
   return lerpRgb(hexToRgb(openHex), hexToRgb(endHex), t);
 }
 
-export function getMoveGradient(progress: number, alpha: number, color: "w" | "b", style: ArtStyle) {
-  return rgbToCss(getMoveGradientRgb(progress, color, style), alpha);
+function getMoveGradient(progress: number, alpha: number, color: "w" | "b", tokens: StyleTokens) {
+  return rgbToCss(getMoveGradientRgb(progress, color, tokens), alpha);
+}
+
+// Bands of light and shade running diagonally across the board, so that lines catch the light like foil.
+function foilGradient(ctx: CanvasRenderingContext2D, rgb: RGB, alpha: number, x0: number, y0: number, size: number) {
+  const gradient = ctx.createLinearGradient(x0, y0, x0 + size, y0 + size * 0.6);
+  const bands = 10;
+  for (let i = 0; i <= bands; i++) {
+    const shade = i % 2 === 0 ? lerpRgb(rgb, { r: 40, g: 22, b: 4 }, 0.24) : lerpRgb(rgb, { r: 255, g: 250, b: 232 }, 0.38);
+    gradient.addColorStop(i / bands, rgbToCss(shade, alpha));
+  }
+  return gradient;
 }
 
 // Computes stroke and glow colours for a move line given its position in the game.
 function computeMoveStroke(
+  ctx: CanvasRenderingContext2D,
   move: Move,
   moveProgress: number,
   tokens: StyleTokens,
-  style: ArtStyle
-): { stroke: string; glow: string } {
+  style: ArtStyle,
+  board: { x0: number; y0: number; size: number }
+): { stroke: string | CanvasGradient; glow: string } {
   const [minOp, maxOp] = tokens.opacityRange;
   const opacity = minOp + moveProgress * (maxOp - minOp);
   let gradRgb: RGB;
@@ -525,10 +674,12 @@ function computeMoveStroke(
     const colorBase = move.color === "w" ? tokens.whiteBase : tokens.blackBase;
     gradRgb = lerpRgb(makeGradRgb("#bfdbfe", "#ddd6fe", "#fecaca")(moveProgress), colorBase, 0.3);
   } else {
-    gradRgb = getMoveGradientRgb(moveProgress, move.color, style);
+    gradRgb = getMoveGradientRgb(moveProgress, move.color, tokens);
   }
   return {
-    stroke: rgbToCss(gradRgb, opacity),
+    stroke: tokens.foil
+      ? foilGradient(ctx, gradRgb, opacity, board.x0, board.y0, board.size)
+      : rgbToCss(gradRgb, opacity),
     glow: rgbToCss(gradRgb, Math.min(1, opacity * 0.85)),
   };
 }
@@ -808,7 +959,14 @@ function drawGradientBar(
   ctx.stroke();
 }
 
-const MONO_GRADIENT = ["rgba(20, 20, 20, 0.10)", "rgba(20, 20, 20, 0.88)"] as const;
+const singleColourGradient = (rgb: RGB) => [rgbToCss(rgb, 0.1), rgbToCss(rgb, 0.88)] as const;
+
+// Start and end of the legend bars of White and Black.
+function playerBars({ playerGradient: [wOpen, wEnd, bOpen, bEnd], flatColours }: StyleTokens) {
+  return flatColours
+    ? ([singleColourGradient(hexToRgb(wEnd)), singleColourGradient(hexToRgb(bEnd))] as const)
+    : ([[wOpen, wEnd], [bOpen, bEnd]] as const);
+}
 
 const LEGEND_ITEMS: [LegendIcon, string][] = [
   ["capture", "Capture"],
@@ -841,13 +999,13 @@ function drawLegendLine(
     return ctx.measureText(text).width;
   };
 
-  const [wOpen, wEnd, bOpen, bEnd] = PLAYER_GRADIENTS[style];
+  const [whiteBar, blackBar] = playerBars(tokens);
   const bars: [string, string, string][] =
-    style === "mono"
-      ? [["Opening → Endgame", ...MONO_GRADIENT]]
+    tokens.singleColour
+      ? [["Opening → Endgame", ...singleColourGradient(tokens.singleColour)]]
       : [
-          ["White", wOpen, wEnd],
-          ["Black", bOpen, bEnd],
+          ["White", ...whiteBar],
+          ["Black", ...blackBar],
         ];
   let left = x;
   for (const [label, from, to] of bars) {
@@ -917,7 +1075,7 @@ function drawLegend(
 
   const barW = w - padX * 2;
 
-  if (style === "mono") {
+  if (tokens.singleColour) {
     // Single opacity bar — no colour gradient, no player distinction
     ctx.fillStyle = tokens.legendText;
     ctx.font = sansFont(labelSize);
@@ -925,7 +1083,7 @@ function drawLegend(
     ctx.fillText("Opening → Endgame", x0, y0);
     y0 += labelSize + tightGap;
 
-    drawGradientBar(ctx, x0, y0, barW, barH, ...MONO_GRADIENT, tokens);
+    drawGradientBar(ctx, x0, y0, barW, barH, ...singleColourGradient(tokens.singleColour), tokens);
     y0 += barH + tightGap;
   } else {
     // Shared label above both gradient bars
@@ -936,7 +1094,7 @@ function drawLegend(
     y0 += labelSize + tightGap;
 
     // Per-player gradient colours
-    const [wOpen, wEnd, bOpen, bEnd] = PLAYER_GRADIENTS[style];
+    const [whiteBar, blackBar] = playerBars(tokens);
 
     // Measure "White"/"Black" label width to align the bar
     ctx.font = sansFont(labelSize);
@@ -945,14 +1103,14 @@ function drawLegend(
     const gradBarW = barW - sideW;
 
     // White player bar
-    drawGradientBar(ctx, gradBarX, y0, gradBarW, barH, wOpen, wEnd, tokens);
+    drawGradientBar(ctx, gradBarX, y0, gradBarW, barH, ...whiteBar, tokens);
     ctx.fillStyle = tokens.legendText;
     ctx.textBaseline = "middle";
     ctx.fillText("White", x0, y0 + barH / 2);
     y0 += barH + sectionGap;
 
     // Black player bar
-    drawGradientBar(ctx, gradBarX, y0, gradBarW, barH, bOpen, bEnd, tokens);
+    drawGradientBar(ctx, gradBarX, y0, gradBarW, barH, ...blackBar, tokens);
     ctx.fillStyle = tokens.legendText;
     ctx.textBaseline = "middle";
     ctx.fillText("Black", x0, y0 + barH / 2);
@@ -1148,7 +1306,11 @@ export function drawMoveAtProgress(
   const end = squareToCenter(m.to, x0, y0, squareSize);
 
   const moveProgress = totalMoves <= 1 ? 1 : i / (totalMoves - 1);
-  const { stroke, glow } = computeMoveStroke(m, moveProgress, tokens, style);
+  const { stroke, glow } = computeMoveStroke(ctx, m, moveProgress, tokens, style, {
+    x0,
+    y0,
+    size: squareSize * 8,
+  });
 
   ctx.save();
   ctx.globalCompositeOperation = tokens.compositeOperation;
@@ -1193,7 +1355,9 @@ export function drawMoveAtProgress(
       ctx.save();
       ctx.shadowBlur = Math.max(10, squareSize * 0.25);
       ctx.shadowColor = tokens.captureShadow(moveProgress);
-      ctx.fillStyle = tokens.captureFill(moveProgress);
+      ctx.fillStyle = tokens.crispMarkers
+        ? getMoveGradient(moveProgress, 0.75, m.color, tokens)
+        : tokens.captureFill(moveProgress);
       if (style === "retro") {
         const s = squareSize * 0.18;
         ctx.fillRect(end.x - s, end.y - s, s * 2, s * 2);
@@ -1251,7 +1415,7 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
   canvas.height = height;
 
   const style = options.style ?? "neon";
-  const tokens = getTokens(style);
+  const tokens = getTokens(style, options.colors);
   const visibleMoves = options.moveLimit !== undefined ? moves.slice(0, options.moveLimit) : moves;
 
   fillBackground(ctx, width, height, tokens);
@@ -1294,7 +1458,7 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
     // Watercolour uses a single 3-stop gradient tinted by player base colour.
     // Multiply blend makes separate warm/cool gradients muddy; the whiteBase/blackBase
     // tint at 30% gives warm/cool distinction without hue clashes.
-    const { stroke, glow } = computeMoveStroke(m, progress, tokens, style);
+    const { stroke, glow } = computeMoveStroke(ctx, m, progress, tokens, style, { x0, y0, size: boardSize });
 
     ctx.shadowColor = glow;
     const blurBase = Math.max(6, squareSize * 0.15);
@@ -1328,9 +1492,9 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
         ctx.fillStyle = tokens.captureFill(progress);
         ctx.fillRect(end.x - s, end.y - s, s * 2, s * 2);
       } else {
-        ctx.shadowBlur = Math.max(10, squareSize * 0.25);
-        ctx.shadowColor = getMoveGradient(progress, 0.9, m.color, style);
-        ctx.fillStyle = getMoveGradient(progress, 0.75, m.color, style);
+        ctx.shadowBlur = tokens.crispMarkers ? 0 : Math.max(10, squareSize * 0.25);
+        ctx.shadowColor = getMoveGradient(progress, 0.9, m.color, tokens);
+        ctx.fillStyle = getMoveGradient(progress, 0.75, m.color, tokens);
         ctx.beginPath();
         ctx.arc(end.x, end.y, squareSize * 0.14, 0, Math.PI * 2);
         ctx.fill();
@@ -1361,7 +1525,7 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
       drawStarShape(ctx, end.x, end.y, squareSize * 0.22, squareSize * 0.1, 12);
       ctx.fill();
 
-      ctx.strokeStyle = getMoveGradient(progress, 0.55, m.color, style);
+      ctx.strokeStyle = getMoveGradient(progress, 0.55, m.color, tokens);
       ctx.lineWidth = Math.max(1, squareSize * 0.02);
       ctx.stroke();
       ctx.restore();

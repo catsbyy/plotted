@@ -9,6 +9,7 @@ import {
   getTokens,
   parsePgn,
   type ArtStyle,
+  type CustomColors,
   type Format,
   type ParsedGame,
   type TextMode,
@@ -27,12 +28,13 @@ export const ChessArtCanvas = forwardRef<
     pgn: string;
     format: Format;
     style: ArtStyle;
+    colors: CustomColors; // only used by the "custom" style
     text: PosterText | null; // null = derive from the PGN tags
     textMode: TextMode;
     onMoveChange?: (n: number) => void;
     onPlayEnd?: () => void;
   }
->(function ChessArtCanvas({ pgn, format, style, text, textMode, onMoveChange, onPlayEnd }, ref) {
+>(function ChessArtCanvas({ pgn, format, style, colors, text, textMode, onMoveChange, onPlayEnd }, ref) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPlayingRef = useRef(false);
   const rafRef = useRef<number | null>(null);
@@ -63,7 +65,9 @@ export const ChessArtCanvas = forwardRef<
   widthRef.current = width;
   const heightRef = useRef(height);
   heightRef.current = height;
-  // Text can be edited during playback, so running animations must read it from refs
+  // Text and colors can be edited during playback, so running animations must read them from refs
+  const colorsRef = useRef(colors);
+  colorsRef.current = colors;
   const textRef = useRef(text);
   textRef.current = text;
   const textModeRef = useRef(textMode);
@@ -71,11 +75,12 @@ export const ChessArtCanvas = forwardRef<
 
   // Number of moves on the canvas when it is not showing the full game
   const currentMoveRef = useRef<number | null>(null);
-  const renderedTextRef = useRef<{ text: PosterText | null; textMode: TextMode } | null>(null);
+  const renderedEditsRef = useRef<{ text: PosterText | null; textMode: TextMode; colors: CustomColors } | null>(null);
 
   const buildPosterOptions = (game: ParsedGame, moveLimit?: number) => ({
     ...formatDimensions(format),
     style,
+    colors: colorsRef.current,
     poster: buildPosterMeta(game, textRef.current ?? defaultPosterText(game), textModeRef.current),
     textMode: textModeRef.current,
     ...(moveLimit !== undefined ? { moveLimit } : {}),
@@ -135,7 +140,7 @@ export const ChessArtCanvas = forwardRef<
       if (!ctx) return;
 
       const { x0, y0, squareSize } = getBoardGeometry(widthRef.current, heightRef.current, textModeRef.current);
-      const tokens = getTokens(styleRef.current);
+      const tokens = getTokens(styleRef.current, colorsRef.current);
 
       drawMoveAtProgress(
         ctx,
@@ -175,22 +180,22 @@ export const ChessArtCanvas = forwardRef<
   useLayoutEffect(() => {
     stopAnimation();
     currentMoveRef.current = null;
-    renderedTextRef.current = { text, textMode };
+    renderedEditsRef.current = { text, textMode, colors };
     if (!parsed || parsed.moves.length === 0) return;
     render();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pgn, format, style]);
 
-  // Text edits keep the playback position; a running animation picks them up on its next frame.
+  // Text and color edits keep the playback position; a running animation picks them up on its next frame.
   useLayoutEffect(() => {
-    const last = renderedTextRef.current;
-    if (last?.text === text && last.textMode === textMode) return; // the effect above has just drawn it
-    renderedTextRef.current = { text, textMode };
+    const last = renderedEditsRef.current;
+    if (last?.text === text && last.textMode === textMode && last.colors === colors) return; // the effect above has just drawn it
+    renderedEditsRef.current = { text, textMode, colors };
     if (isPlayingRef.current) return;
     if (currentMoveRef.current === null) render();
     else renderAtMove(currentMoveRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, textMode]);
+  }, [text, textMode, colors]);
 
   // Cleanup on unmount
   useEffect(() => {

@@ -1,16 +1,32 @@
-import { drawChessArt, formatDimensions, type ArtStyle, type Format, type ParsedGame, type TextMode } from "@/lib/chessArt";
+import {
+  drawChessArt,
+  formatDimensions,
+  type ArtStyle,
+  type CustomColors,
+  type Format,
+  type ParsedGame,
+  type TextMode,
+} from "@/lib/chessArt";
 import { buildPosterMeta, type PosterText } from "@/lib/posterText";
 
-export type Poster = { game: ParsedGame; format: Format; style: ArtStyle; text: PosterText; textMode: TextMode };
+export type Poster = {
+  game: ParsedGame;
+  format: Format;
+  style: ArtStyle;
+  colors: CustomColors;
+  text: PosterText;
+  textMode: TextMode;
+};
 
 /** Renders the full game off screen, so the visible canvas and its playback position stay untouched. */
-export function renderPosterPng({ game, format, style, text, textMode }: Poster, scale = 1): Promise<Blob> {
+export function renderPosterPng({ game, format, style, colors, text, textMode }: Poster, scale = 1): Promise<Blob> {
   const { width, height } = formatDimensions(format);
   const canvas = document.createElement("canvas");
   drawChessArt(canvas, game.moves, {
     width: width * scale,
     height: height * scale,
     style,
+    colors,
     poster: buildPosterMeta(game, text, textMode),
     textMode,
   });

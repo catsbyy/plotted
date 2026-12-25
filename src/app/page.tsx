@@ -9,6 +9,12 @@ import { PosterTextEditor } from "@/components/PosterTextEditor";
 import { StylePicker } from "@/components/StylePicker";
 import { selectCls } from "@/components/ui";
 import { parsePgn, parsePgnTags, type ArtStyle, type Format, type ParsedGame, type TextMode } from "@/lib/chessArt";
+import {
+  getCustomColors,
+  getServerCustomColors,
+  setCustomColors,
+  subscribeToCustomColors,
+} from "@/lib/customColors";
 import { defaultPosterText, type PosterText } from "@/lib/posterText";
 
 const SAMPLE_GAMES: { label: string; pgn: string }[] = [
@@ -161,6 +167,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
   const theme = useSyncExternalStore(subscribeToTheme, getTheme, getServerTheme);
   const [format, setFormat] = useState<Format>("square");
   const [style, setStyle] = useState<ArtStyle>("neon");
+  const colors = useSyncExternalStore(subscribeToCustomColors, getCustomColors, getServerCustomColors);
   const [customText, setCustomText] = useState<Partial<PosterText>>({}); // only the fields the user edited
   const [printSize, setPrintSize] = useState(false); // download at double resolution
   const [textMode, setTextMode] = useState<TextMode>("full");
@@ -193,7 +200,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
   const movesCount = game?.moves.length ?? 0;
   const text = useMemo(() => defaultText && { ...defaultText, ...customText }, [defaultText, customText]);
 
-  const poster = game && text && { game, format, style, text, textMode };
+  const poster = game && text && { game, format, style, colors, text, textMode };
 
   // Loads another game, whose poster must not inherit the text of the previous one
   const loadGame = (next: string) => {
@@ -280,7 +287,13 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
             </div>
 
             <div className="mt-4 flex flex-col gap-3">
-              <StylePicker moves={game?.moves ?? null} value={style} onChange={setStyle} />
+              <StylePicker
+                moves={game?.moves ?? null}
+                value={style}
+                colors={colors}
+                onChange={setStyle}
+                onColorsChange={setCustomColors}
+              />
 
               <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor="poster-format" className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
@@ -333,6 +346,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                 pgn={pgn}
                 format={format}
                 style={style}
+                colors={colors}
                 text={text}
                 textMode={textMode}
                 onMoveChange={(n) => setPlaybackMove(n)}
