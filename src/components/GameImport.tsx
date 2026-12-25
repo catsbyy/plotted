@@ -45,7 +45,7 @@ export function GameImport({
   onPgnEdit,
 }: {
   pgn: string;
-  onImport: (pgn: string) => void;
+  onImport: (pgn: string, username?: string) => void; // username = whose games were searched
   onPgnEdit: (pgn: string) => void;
 }) {
   const [mode, setMode] = useState<Mode>("link");
@@ -99,7 +99,7 @@ export function GameImport({
       return;
     }
     if (parsedLink.site === "lichess") {
-      run("Loading game…", (signal) => fetchLichessGame(parsedLink.id, signal), onImport);
+      run("Loading game…", (signal) => fetchLichessGame(parsedLink.id, signal), (pgn) => onImport(pgn));
       return;
     }
     const player = parsedLink.username || linkUsername.trim().replace(/^@/, "");
@@ -110,7 +110,7 @@ export function GameImport({
         findChesscomGame(parsedLink, player, signal, (month) => {
           if (!signal.aborted) setStatus(`Searching ${month}…`);
         }),
-      onImport,
+      (pgn) => onImport(pgn),
     );
   };
 
@@ -254,7 +254,7 @@ export function GameImport({
                   <button
                     type="button"
                     aria-pressed={selected}
-                    onClick={() => onImport(game.pgn)}
+                    onClick={() => onImport(game.pgn, results.username)}
                     className={`flex w-full items-center gap-3 px-3 py-2 text-left text-xs outline-none transition focus-visible:bg-indigo-500/10 ${
                       selected ? "bg-indigo-500/10 dark:bg-indigo-500/20" : "hover:bg-black/5 dark:hover:bg-white/5"
                     }`}

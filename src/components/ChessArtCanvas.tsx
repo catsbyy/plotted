@@ -31,10 +31,11 @@ export const ChessArtCanvas = forwardRef<
     colors: CustomColors; // only used by the "custom" style
     text: PosterText | null; // null = derive from the PGN tags
     textMode: TextMode;
+    flipped: boolean; // board from Black's side
     onMoveChange?: (n: number) => void;
     onPlayEnd?: () => void;
   }
->(function ChessArtCanvas({ pgn, format, style, colors, text, textMode, onMoveChange, onPlayEnd }, ref) {
+>(function ChessArtCanvas({ pgn, format, style, colors, text, textMode, flipped, onMoveChange, onPlayEnd }, ref) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPlayingRef = useRef(false);
   const rafRef = useRef<number | null>(null);
@@ -65,20 +66,31 @@ export const ChessArtCanvas = forwardRef<
   widthRef.current = width;
   const heightRef = useRef(height);
   heightRef.current = height;
-  // Text and colors can be edited during playback, so running animations must read them from refs
+  const formatRef = useRef(format);
+  formatRef.current = format;
+  // Text, colors and board side can be edited during playback, so running animations must read them from refs
   const colorsRef = useRef(colors);
   colorsRef.current = colors;
   const textRef = useRef(text);
   textRef.current = text;
   const textModeRef = useRef(textMode);
   textModeRef.current = textMode;
+  const flippedRef = useRef(flipped);
+  flippedRef.current = flipped;
 
   // Number of moves on the canvas when it is not showing the full game
   const currentMoveRef = useRef<number | null>(null);
-  const renderedEditsRef = useRef<{ text: PosterText | null; textMode: TextMode; colors: CustomColors } | null>(null);
+  const renderedEditsRef = useRef<{
+    text: PosterText | null;
+    textMode: TextMode;
+    colors: CustomColors;
+    flipped: boolean;
+  } | null>(null);
 
   const buildPosterOptions = (game: ParsedGame, moveLimit?: number) => ({
     ...formatDimensions(format),
+    format,
+    flipped: flippedRef.current,
     style,
     colors: colorsRef.current,
     poster: buildPosterMeta(game, textRef.current ?? defaultPosterText(game), textModeRef.current),
@@ -139,7 +151,12 @@ export const ChessArtCanvas = forwardRef<
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      const { x0, y0, squareSize } = getBoardGeometry(widthRef.current, heightRef.current, textModeRef.current);
+      const { x0, y0, squareSize } = getBoardGeometry(
+        widthRef.current,
+        heightRef.current,
+        textModeRef.current,
+        formatRef.current
+      );
       const tokens = getTokens(styleRef.current, colorsRef.current);
 
       drawMoveAtProgress(
@@ -152,7 +169,8 @@ export const ChessArtCanvas = forwardRef<
         squareSize,
         styleRef.current,
         tokens,
-        progress
+        progress,
+        flippedRef.current
       );
 
       if (progress < 1) {
@@ -180,22 +198,29 @@ export const ChessArtCanvas = forwardRef<
   useLayoutEffect(() => {
     stopAnimation();
     currentMoveRef.current = null;
-    renderedEditsRef.current = { text, textMode, colors };
+    renderedEditsRef.current = { text, textMode, colors, flipped };
     if (!parsed || parsed.moves.length === 0) return;
     render();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pgn, format, style]);
 
-  // Text and color edits keep the playback position; a running animation picks them up on its next frame.
+  // Text, color and board side edits keep the playback position; a running animation picks them up on its next frame.
   useLayoutEffect(() => {
     const last = renderedEditsRef.current;
-    if (last?.text === text && last.textMode === textMode && last.colors === colors) return; // the effect above has just drawn it
-    renderedEditsRef.current = { text, textMode, colors };
+    if (
+      last?.text === text &&
+      last.textMode === textMode &&
+      last.colors === colors &&
+      last.flipped === flipped
+    ) {
+      return; // the effect above has just drawn it
+    }
+    renderedEditsRef.current = { text, textMode, colors, flipped };
     if (isPlayingRef.current) return;
     if (currentMoveRef.current === null) render();
     else renderAtMove(currentMoveRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, textMode, colors]);
+  }, [text, textMode, colors, flipped]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -224,19 +249,16 @@ export const ChessArtCanvas = forwardRef<
     <div className="relative">
       <div className="absolute -inset-10 -z-10 rounded-[36px] bg-[radial-gradient(50%_50%_at_50%_30%,rgba(99,102,241,0.04),rgba(0,0,0,0))] blur-xl dark:bg-[radial-gradient(70%_70%_at_50%_30%,rgba(99,102,241,0.28),rgba(0,0,0,0))]" />
       <div className="relative flex items-center justify-center rounded-2xl border border-black/[0.06] bg-black/[0.03] p-3 dark:border-white/10 dark:bg-black/20 dark:shadow-[0_0_0_1px_rgba(255,255,255,0.06),0_24px_64px_rgba(0,0,0,0.55)]">
-        <canvas
-          ref={canvasRef}
-          width={width}
-          height={height}
-          style={{ width: "100%", height: "auto", maxWidth: Math.min(width, 720) }}
-          className="rounded-xl"
-        />
-        <div
-          className="pointer-events-none absolute inset-3 rounded-xl"
-          style={{
-            background: "radial-gradient(ellipse 88% 88% at 50% 50%, transparent 60%, rgba(0,0,0,0.18) 100%)",
-          }}
-        />
+        {/* Phone wallpapers are so tall that they are shown narrower, to fit on the screen */}
+        <div className="relative w-full" style={{ maxWidth: format === "phone" ? 320 : 720 }}>
+          <canvas ref={canvasRef} width={width} height={height} className="block h-auto w-full rounded-xl" />
+          <div
+            className="pointer-events-none absolute inset-0 rounded-xl"
+            style={{
+              background: "radial-gradient(ellipse 88% 88% at 50% 50%, transparent 60%, rgba(0,0,0,0.18) 100%)",
+            }}
+          />
+        </div>
       </div>
     </div>
   );

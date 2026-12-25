@@ -26,7 +26,17 @@ const COLOR_FIELDS: { key: keyof CustomColors; label: string }[] = [
   { key: "black", label: "Black" },
 ];
 
-function StylePreview({ moves, style, colors }: { moves: Move[] | null; style: ArtStyle; colors?: CustomColors }) {
+function StylePreview({
+  moves,
+  flipped,
+  style,
+  colors,
+}: {
+  moves: Move[] | null;
+  flipped: boolean;
+  style: ArtStyle;
+  colors?: CustomColors;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -35,12 +45,13 @@ function StylePreview({ moves, style, colors }: { moves: Move[] | null; style: A
     drawChessArt(canvasRef.current, moves, {
       width: PREVIEW_SIZE,
       height: PREVIEW_SIZE,
+      flipped,
       style,
       colors,
       poster: {},
       textMode: "none",
     });
-  }, [moves, style, colors]);
+  }, [moves, flipped, style, colors]);
 
   return (
     <canvas
@@ -55,12 +66,14 @@ function StylePreview({ moves, style, colors }: { moves: Move[] | null; style: A
 
 export function StylePicker({
   moves,
+  flipped,
   value,
   colors,
   onChange,
   onColorsChange,
 }: {
   moves: Move[] | null;
+  flipped: boolean;
   value: ArtStyle;
   colors: CustomColors;
   onChange: (style: ArtStyle) => void;
@@ -85,7 +98,12 @@ export function StylePicker({
               className="peer sr-only"
             />
             <span className="block rounded-lg ring-1 ring-black/10 transition group-hover:ring-black/25 peer-checked:ring-2 peer-checked:ring-indigo-500 peer-focus-visible:ring-4 peer-focus-visible:ring-indigo-500/60 dark:ring-white/10 dark:group-hover:ring-white/30 dark:peer-checked:ring-indigo-400">
-              <StylePreview moves={moves} style={style} colors={style === "custom" ? colors : undefined} />
+              <StylePreview
+                moves={moves}
+                flipped={flipped}
+                style={style}
+                colors={style === "custom" ? colors : undefined}
+              />
             </span>
             <span className="mt-1 block truncate text-center text-[11px] text-zinc-500 peer-checked:font-medium peer-checked:text-zinc-900 dark:text-zinc-400 dark:peer-checked:text-zinc-100">
               {label}

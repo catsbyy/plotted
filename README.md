@@ -45,7 +45,8 @@ Turn any chess game into a poster. Import a game or paste a PGN, pick a style, d
   - Scrub through moves like a video
   - 4 playback speeds: _Slow, Normal, Fast, Very Fast_
 
-- **3 export formats** — Square (2048×2048), Portrait (A4 print), Landscape (wallpaper)
+- **4 export formats** — Square (2048×2048), Portrait (A4 print), Landscape (wallpaper), Phone (wallpaper with room for the clock)
+- **Either side of the board** — show the game from Black's side; games picked from a player's list use their side automatically
 - **Move visualisation** — line weight and colour encode piece type and game phase
 - **Special markers** — captures, castling, and checkmate highlighted distinctly
 - **High-res PNG export** — download at full resolution, or at double size for print

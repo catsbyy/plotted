@@ -16,15 +16,19 @@ export type Poster = {
   colors: CustomColors;
   text: PosterText;
   textMode: TextMode;
+  flipped: boolean;
 };
 
 /** Renders the full game off screen, so the visible canvas and its playback position stay untouched. */
-export function renderPosterPng({ game, format, style, colors, text, textMode }: Poster, scale = 1): Promise<Blob> {
+export function renderPosterPng(poster: Poster, scale = 1): Promise<Blob> {
+  const { game, format, style, colors, text, textMode, flipped } = poster;
   const { width, height } = formatDimensions(format);
   const canvas = document.createElement("canvas");
   drawChessArt(canvas, game.moves, {
     width: width * scale,
     height: height * scale,
+    format,
+    flipped,
     style,
     colors,
     poster: buildPosterMeta(game, text, textMode),

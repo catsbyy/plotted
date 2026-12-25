@@ -111,7 +111,7 @@ export const DEFAULT_CUSTOM_COLORS: CustomColors = {
   black: "#e08a52",
 };
 
-export type Format = "square" | "portrait" | "landscape";
+export type Format = "square" | "portrait" | "landscape" | "phone";
 
 export function formatDimensions(format: Format): { width: number; height: number } {
   switch (format) {
@@ -119,6 +119,8 @@ export function formatDimensions(format: Format): { width: number; height: numbe
       return { width: 1587, height: 2245 };
     case "landscape":
       return { width: 2245, height: 1587 };
+    case "phone":
+      return { width: 1290, height: 2796 };
     case "square":
     default:
       return { width: 2048, height: 2048 };
@@ -128,6 +130,8 @@ export function formatDimensions(format: Format): { width: number; height: numbe
 export type DrawOptions = {
   width: number;
   height: number;
+  format?: Format; // selects the layout, default "square"
+  flipped?: boolean; // show the board from Black's side
   style?: ArtStyle; // default "neon"
   colors?: CustomColors; // only used by the "custom" style
   poster: PosterMeta;
@@ -684,28 +688,60 @@ function computeMoveStroke(
   };
 }
 
-export function squareToCenter(square: string, boardX: number, boardY: number, squareSize: number) {
+export function squareToCenter(square: string, boardX: number, boardY: number, squareSize: number, flipped = false) {
   const file = square.charCodeAt(0) - "a".charCodeAt(0);
   const rank = Number(square[1]) - 1;
+  const column = flipped ? 7 - file : file;
+  const row = flipped ? rank : 7 - rank;
   return {
-    x: boardX + file * squareSize + squareSize / 2,
-    y: boardY + (7 - rank) * squareSize + squareSize / 2,
+    x: boardX + column * squareSize + squareSize / 2,
+    y: boardY + row * squareSize + squareSize / 2,
   };
 }
 
+// Where the board starts on phone wallpapers, as a share of the height: below the lock screen clock,
+// with room for the header in between. The board stays put in all text modes.
+const PHONE_BOARD_TOP = 0.355;
+
 // Board layout geometry. The text mode controls how much header/footer space is reserved.
-export function getBoardGeometry(width: number, height: number, textMode: TextMode) {
+export function getBoardGeometry(width: number, height: number, textMode: TextMode, format: Format = "square") {
   const minDim = Math.min(width, height);
   const margin = Math.round(minDim * 0.06);
   const headerH = textMode === "none" ? 0 : Math.round(minDim * 0.16);
   // The full footer fits the whole movetext, the noMoves one only a single legend line.
   const footerH = { full: Math.round(minDim * 0.23), noMoves: Math.round(minDim * 0.065), none: 0 }[textMode];
+  if (format === "phone") {
+    const boardSize = width - margin * 2;
+    const y0 = Math.round(height * PHONE_BOARD_TOP);
+    return {
+      x0: margin,
+      y0,
+      squareSize: boardSize / 8,
+      boardSize,
+      margin,
+      headerH,
+      footerH,
+      headerY: y0 - headerH,
+      footerY: y0 + boardSize + Math.round(minDim * 0.03),
+    };
+  }
   const availH = height - margin * 2 - headerH - footerH;
   const availW = width - margin * 2;
   const boardSize = Math.floor(Math.min(availW, availH));
   const x0 = Math.floor((width - boardSize) / 2);
   const y0 = margin + headerH + Math.floor((availH - boardSize) / 2);
-  return { x0, y0, squareSize: boardSize / 8, boardSize, margin, headerH, footerH };
+  return {
+    x0,
+    y0,
+    squareSize: boardSize / 8,
+    boardSize,
+    margin,
+    headerH,
+    footerH,
+    // Without the move list the header sits right on top of the board
+    headerY: textMode === "full" ? margin : y0 - headerH,
+    footerY: height - margin - footerH,
+  };
 }
 
 function pieceWidth(piece: PieceType, squareSize: number) {
@@ -762,7 +798,8 @@ function drawBoard(
   y0: number,
   boardSize: number,
   tokens: StyleTokens,
-  showLabels: boolean
+  showLabels: boolean,
+  flipped: boolean
 ) {
   const squareSize = boardSize / 8;
 
@@ -795,12 +832,12 @@ function drawBoard(
     ctx.font = sansFont(Math.max(10, Math.round(squareSize * 0.18)));
     ctx.textBaseline = "top";
     for (let f = 0; f < 8; f++) {
-      const file = String.fromCharCode("a".charCodeAt(0) + f);
+      const file = String.fromCharCode("a".charCodeAt(0) + (flipped ? 7 - f : f));
       ctx.fillText(file, x0 + f * squareSize + squareSize * 0.08, y0 + boardSize + squareSize * 0.08);
     }
     ctx.textBaseline = "middle";
     for (let r = 0; r < 8; r++) {
-      const rank = String(8 - r);
+      const rank = String(flipped ? r + 1 : 8 - r);
       ctx.fillText(rank, x0 - squareSize * 0.18, y0 + r * squareSize + squareSize * 0.5);
     }
   }
@@ -1163,7 +1200,7 @@ function drawPosterText(
   header: { x: number; y: number; w: number },
   margin: number,
   headerH: number,
-  footerH: number,
+  footer: { y: number; h: number },
   footerMaxW: number,
   tokens: StyleTokens
 ) {
@@ -1229,7 +1266,8 @@ function drawPosterText(
     chipX += drawChip(chipX, text) + chipGap;
   }
 
-  const footerY = height - margin - footerH + Math.round(footerH * 0.14);
+  const footerY = footer.y + Math.round(footer.h * 0.14);
+  const footerBottom = footer.y + footer.h;
   ctx.fillStyle = tokens.footerPrimaryColour;
   ctx.textBaseline = "top";
   const footerLine = termination || result;
@@ -1244,7 +1282,7 @@ function drawPosterText(
     const maxW = footerMaxW;
     const words = movesText.split(/\s+/).filter(Boolean);
     let line = "";
-    let lineY = footerY + Math.round(footerH * 0.28);
+    let lineY = footerY + Math.round(footer.h * 0.28);
     const lineH = Math.round(base * 0.016);
     for (const word of words) {
       const next = line ? `${line} ${word}` : word;
@@ -1252,12 +1290,12 @@ function drawPosterText(
         ctx.fillText(line, margin, lineY);
         line = word;
         lineY += lineH;
-        if (lineY > height - margin - lineH) break;
+        if (lineY > footerBottom - lineH) break;
       } else {
         line = next;
       }
     }
-    if (line && lineY <= height - margin - lineH) ctx.fillText(line, margin, lineY);
+    if (line && lineY <= footerBottom - lineH) ctx.fillText(line, margin, lineY);
   }
 
   ctx.restore();
@@ -1296,14 +1334,15 @@ export function drawMoveAtProgress(
   squareSize: number,
   style: ArtStyle,
   tokens: StyleTokens,
-  progress: number
+  progress: number,
+  flipped = false
 ): void {
   const t = Math.min(1, Math.max(0, progress));
   const m = move;
   const i = moveIndex;
 
-  const start = squareToCenter(m.from, x0, y0, squareSize);
-  const end = squareToCenter(m.to, x0, y0, squareSize);
+  const start = squareToCenter(m.from, x0, y0, squareSize, flipped);
+  const end = squareToCenter(m.to, x0, y0, squareSize, flipped);
 
   const moveProgress = totalMoves <= 1 ? 1 : i / (totalMoves - 1);
   const { stroke, glow } = computeMoveStroke(ctx, m, moveProgress, tokens, style, {
@@ -1405,8 +1444,14 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
   const width = Math.max(256, Math.floor(options.width));
   const height = Math.max(256, Math.floor(options.height));
   const minDim = Math.min(width, height);
-  const { poster: meta, textMode } = options;
-  const { x0, y0, squareSize, boardSize, margin, headerH, footerH } = getBoardGeometry(width, height, textMode);
+  const { poster: meta, textMode, format, flipped = false } = options;
+  const { x0, y0, squareSize, boardSize, margin, headerH, footerH, headerY, footerY } = getBoardGeometry(
+    width,
+    height,
+    textMode,
+    format
+  );
+  const footer = { y: footerY, h: footerH };
 
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -1420,15 +1465,14 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
 
   fillBackground(ctx, width, height, tokens);
 
-  drawBoard(ctx, x0, y0, boardSize, tokens, textMode !== "none");
+  drawBoard(ctx, x0, y0, boardSize, tokens, textMode !== "none", flipped);
 
   if (textMode === "noMoves") {
-    const header = { x: x0, y: y0 - headerH, w: boardSize };
-    drawPosterText(ctx, width, height, meta, header, margin, headerH, footerH, boardSize, tokens);
+    const header = { x: x0, y: headerY, w: boardSize };
+    drawPosterText(ctx, width, height, meta, header, margin, headerH, footer, boardSize, tokens);
     const fontSize = Math.max(10, Math.round(minDim * 0.0125));
     drawLegendLine(ctx, x0, y0 + boardSize + footerH - fontSize / 2, boardSize, fontSize, tokens, style);
   } else if (textMode === "full") {
-    const footerY = height - margin - footerH;
     const legendW = Math.round(minDim * 0.3);
     const gap = Math.round(minDim * 0.02);
     const legendH = Math.round(footerH * 0.78);
@@ -1436,8 +1480,8 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
     const legendY = footerY + Math.round((footerH - legendH) / 2);
 
     const footerMaxW = width - margin * 2 - legendW - gap;
-    const header = { x: margin, y: margin, w: width - margin * 2 };
-    drawPosterText(ctx, width, height, meta, header, margin, headerH, footerH, footerMaxW, tokens);
+    const header = { x: margin, y: headerY, w: width - margin * 2 };
+    drawPosterText(ctx, width, height, meta, header, margin, headerH, footer, footerMaxW, tokens);
     drawLegend(ctx, legendX, legendY, legendW, legendH, tokens, style);
   }
 
@@ -1450,8 +1494,8 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
   for (let i = 0; i < visibleMoves.length; i++) {
     const m = visibleMoves[i];
     const progress = total <= 1 ? 1 : i / (total - 1);
-    const start = squareToCenter(m.from, x0, y0, squareSize);
-    const end = squareToCenter(m.to, x0, y0, squareSize);
+    const start = squareToCenter(m.from, x0, y0, squareSize, flipped);
+    const end = squareToCenter(m.to, x0, y0, squareSize, flipped);
 
     ctx.lineWidth = pieceWidth(m.piece, squareSize) * tokens.lineWidthMultiplier;
 
@@ -1540,7 +1584,8 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
   ctx.fillRect(x0, y0, boardSize, boardSize);
   ctx.restore();
 
-  // Frame
+  // Frame. The rounded corners of a phone screen would cut it off.
+  if (format === "phone") return;
   ctx.save();
   ctx.strokeStyle = tokens.posterBorderColour;
   ctx.lineWidth = Math.max(2, Math.round(minDim * 0.003));

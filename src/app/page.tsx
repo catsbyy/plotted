@@ -171,6 +171,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
   const [customText, setCustomText] = useState<Partial<PosterText>>({}); // only the fields the user edited
   const [printSize, setPrintSize] = useState(false); // download at double resolution
   const [textMode, setTextMode] = useState<TextMode>("full");
+  const [flipped, setFlipped] = useState(false); // board from Black's side
 
   // Playback state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -200,13 +201,15 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
   const movesCount = game?.moves.length ?? 0;
   const text = useMemo(() => defaultText && { ...defaultText, ...customText }, [defaultText, customText]);
 
-  const poster = game && text && { game, format, style, colors, text, textMode };
+  const poster = game && text && { game, format, style, colors, text, textMode, flipped };
 
-  // Loads another game, whose poster must not inherit the text of the previous one
-  const loadGame = (next: string) => {
+  // Loads another game, whose poster must not inherit the text and board side of the previous one.
+  // A game picked from a player's list is shown from that player's side.
+  const loadGame = (next: string, username?: string) => {
     if (next === pgn) return;
     setPgn(next);
     setCustomText({});
+    setFlipped(!!username && parsePgnTags(next).Black?.trim().toLowerCase() === username.toLowerCase());
   };
 
   const editPgn = (next: string) => {
@@ -289,6 +292,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
             <div className="mt-4 flex flex-col gap-3">
               <StylePicker
                 moves={game?.moves ?? null}
+                flipped={flipped}
                 value={style}
                 colors={colors}
                 onChange={setStyle}
@@ -308,6 +312,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                   <option value="square">Square (2048 × 2048)</option>
                   <option value="portrait">Portrait (A4 print)</option>
                   <option value="landscape">Landscape (wallpaper)</option>
+                  <option value="phone">Phone (wallpaper)</option>
                 </select>
                 <label
                   title="Downloads the PNG at double resolution"
@@ -339,7 +344,18 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
           </section>
 
           <section className="rounded-2xl border border-white/10 bg-white/70 p-4 shadow-sm backdrop-blur dark:bg-white/5">
-            <h2 className="text-sm font-semibold tracking-tight">Poster</h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold tracking-tight">Poster</h2>
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={flipped}
+                  onChange={(e) => setFlipped(e.target.checked)}
+                  className="accent-indigo-500"
+                />
+                Black&apos;s side
+              </label>
+            </div>
             <div className="mt-3">
               <ChessArtCanvas
                 ref={canvasRef}
@@ -349,6 +365,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                 colors={colors}
                 text={text}
                 textMode={textMode}
+                flipped={flipped}
                 onMoveChange={(n) => setPlaybackMove(n)}
                 onPlayEnd={() => {
                   setIsPlaying(false);
