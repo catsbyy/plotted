@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChessArtCanvas, type ChessArtCanvasHandle } from "@/components/ChessArtCanvas";
+import { GameImport } from "@/components/GameImport";
 import { parsePgn, type ArtStyle, type Format } from "@/lib/chessArt";
 
 const SAMPLE_GAMES: { label: string; pgn: string }[] = [
@@ -70,6 +71,17 @@ Rd8# 1-0`,
   },
 ];
 
+type Theme = "dark" | "light";
+
+// The class on <html> is the source of truth: an inline script in layout.tsx sets it before first paint.
+const subscribeToTheme = (onChange: () => void) => {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  return () => observer.disconnect();
+};
+const getTheme = (): Theme => (document.documentElement.classList.contains("light") ? "light" : "dark");
+const getServerTheme = (): Theme => "dark";
+
 const selectCls =
   "rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800 shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10 dark:border-white/10 dark:bg-white/5 dark:text-zinc-100 dark:focus:ring-indigo-500/20";
 
@@ -137,11 +149,9 @@ Qg8 15. Qh5 Nd7 16. b4 Bd6 17. Bd2 Qf7 18. Qg4 Qe6 19. Qe4 Nb6 20. Qxb7 Qg4 21.
 a4 Rc8 22. Rad1 Qxg6 23. Be3 Nc4 24. Qc6 Qf7 25. Bxa7 e4 26. Rd4 Qh5 27. Rf4 e3
 28. g4 e2 29. gxh5 e1=Q+ 30. Kg2 Re2+ 31. Kh3 f5 32. Qxc4 Qf1+ 33. Kh4 Rxh2+ 34.
 Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const theme = useSyncExternalStore(subscribeToTheme, getTheme, getServerTheme);
   const [format, setFormat] = useState<Format>("square");
   const [style, setStyle] = useState<ArtStyle>("neon");
-  const [error, setError] = useState<string | null>(null);
-  const [movesCount, setMovesCount] = useState<number>(0);
   const [pgnHelpOpen, setPgnHelpOpen] = useState(false);
 
   // Playback state
@@ -149,39 +159,28 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
   const [playbackMove, setPlaybackMove] = useState<number | null>(null); // null = show full game
   const [speed, setSpeed] = useState(300); // ms per move
 
-  useEffect(() => {
-    const saved = localStorage.getItem("plotted-theme") as "dark" | "light" | null;
-    const initial = saved ?? "dark";
-    setTheme(initial);
-    document.documentElement.classList.toggle("dark", initial === "dark");
-    document.documentElement.classList.toggle("light", initial === "light");
-  }, []);
-
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
-    setTheme(next);
     localStorage.setItem("plotted-theme", next);
     document.documentElement.classList.toggle("dark", next === "dark");
     document.documentElement.classList.toggle("light", next === "light");
   };
 
-  useMemo(() => {
+  const { movesCount, error } = useMemo<{ movesCount: number; error: string | null }>(() => {
     try {
-      const g = parsePgn(pgn);
-      setMovesCount(g.moves.length);
-      setError(null);
+      return { movesCount: parsePgn(pgn).moves.length, error: null };
     } catch (e) {
-      setMovesCount(0);
-      setError(e instanceof Error ? e.message : "Failed to parse PGN.");
+      return { movesCount: 0, error: e instanceof Error ? e.message : "Failed to parse PGN." };
     }
   }, [pgn]);
 
-  // Stop playback and reset when PGN/format/style changes
-  useEffect(() => {
-    canvasRef.current?.pause();
+  // Reset playback when PGN/format/style changes (the canvas stops its own animation)
+  const [rendered, setRendered] = useState({ pgn, format, style });
+  if (rendered.pgn !== pgn || rendered.format !== format || rendered.style !== style) {
+    setRendered({ pgn, format, style });
     setIsPlaying(false);
     setPlaybackMove(null);
-  }, [pgn, format, style]);
+  }
 
   const togglePlayback = () => {
     if (isPlaying) {
@@ -202,7 +201,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
   };
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(80%_80%_at_50%_20%,rgba(99,102,241,0.07),rgba(0,0,0,0))] px-4 py-8 text-zinc-900 dark:bg-[radial-gradient(80%_80%_at_50%_20%,rgba(99,102,241,0.22),rgba(0,0,0,0))] dark:text-zinc-100 sm:px-6 sm:py-10 md:px-10">
+    <div className="min-h-screen overflow-x-clip bg-[radial-gradient(80%_80%_at_50%_20%,rgba(99,102,241,0.07),rgba(0,0,0,0))] px-4 py-8 text-zinc-900 dark:bg-[radial-gradient(80%_80%_at_50%_20%,rgba(99,102,241,0.22),rgba(0,0,0,0))] dark:text-zinc-100 sm:px-6 sm:py-10 md:px-10">
       <div className="mx-auto w-full max-w-6xl">
         <div className="flex items-start justify-between gap-4">
           <header className="flex flex-col gap-3">
@@ -211,7 +210,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
             </div>
             <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">Plotted</h1>
             <p className="max-w-2xl text-pretty text-sm leading-6 text-zinc-600 dark:text-zinc-300">
-              Turn any chess game into a poster. Paste a PGN, choose a style, download your art.
+              Turn any chess game into a poster. Import a game or paste a PGN, choose a style, download your art.
             </p>
           </header>
 
@@ -225,8 +224,10 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
           </button>
         </div>
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-[420px_1fr]">
+        <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[420px_1fr]">
           <section className="rounded-2xl border border-white/10 bg-white/70 p-4 shadow-sm backdrop-blur dark:bg-white/5">
+            <GameImport pgn={pgn} onImport={setPgn} />
+
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-sm font-semibold tracking-tight">PGN</h2>
               <div className="text-xs text-zinc-600 dark:text-zinc-300">
@@ -354,7 +355,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                     max={movesCount}
                     value={playbackMove ?? movesCount}
                     onChange={(e) => handleScrub(Number(e.target.value))}
-                    className="flex-1 accent-indigo-500"
+                    className="min-w-0 flex-1 accent-indigo-500"
                     style={{ touchAction: "none" }}
                   />
                   <span className="w-16 shrink-0 text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400">

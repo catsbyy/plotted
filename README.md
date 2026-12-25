@@ -1,6 +1,6 @@
 # <img src="./public/plotted-icon.svg" alt="" width="32" height="32" style="vertical-align:middle"> Plotted
 
-Turn any chess game into a poster. Paste a PGN, pick a style, download your art.
+Turn any chess game into a poster. Import a game or paste a PGN, pick a style, download your art.
 
 ![Plotted](./screenshots/hero.png)
 
@@ -36,6 +36,7 @@ Turn any chess game into a poster. Paste a PGN, pick a style, download your art.
 
 ## Features
 
+- **Game import** — load a game from a Chess.com or Lichess link, or enter a username and pick one from the list
 - **6 visual styles** — Neon, Ink on Paper, Blueprint, Watercolour, Monochrome, Retro
 - **Light & dark themes** — switch between clean minimal light mode and immersive dark mode
 - **Animated playback** — progressive line drawing with full timeline control:
@@ -59,7 +60,7 @@ Turn any chess game into a poster. Paste a PGN, pick a style, download your art.
 
 ## How to use
 
-1. **Paste a PGN** — export from Chess.com or Lichess and paste it into the input panel
+1. **Add a game** — paste a Chess.com or Lichess link, find a game by username, or paste a PGN
 2. **Choose a style and format** — experiment with visual themes and output shapes
 3. **Play the game** — watch moves unfold as an animation
 4. **Download** — click _Download PNG_ to save the full-resolution artwork

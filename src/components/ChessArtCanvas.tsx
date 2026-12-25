@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import {
   drawChessArt,
   drawMoveAtProgress,
@@ -60,7 +60,8 @@ function buildAllMoves(game: ParsedGame) {
 
 function deriveTitle(game: ParsedGame) {
   const event = game.tags.Event?.trim();
-  const site = game.tags.Site?.trim();
+  // Lichess puts the game URL in the Site tag, which is too long for a poster title.
+  const site = game.tags.Site?.trim().replace(/^https?:\/\/lichess\.org\/.*$/i, "Lichess");
   if (event && site) return `${event} • ${site}`;
   return event || site || "Chess Poster";
 }
@@ -235,8 +236,9 @@ export const ChessArtCanvas = forwardRef<
     drawChessArt(canvas, parsed.moves, buildPosterOptions(parsed));
   };
 
-  // Re-render when pgn / format / style changes (also stops any in-progress animation)
-  useEffect(() => {
+  // Re-render when pgn / format / style changes (also stops any in-progress animation).
+  // A layout effect, so that no animation frame of the previous game can run after the change.
+  useLayoutEffect(() => {
     stopAnimation();
     if (!parsed || parsed.moves.length === 0) return;
     render();
@@ -246,7 +248,6 @@ export const ChessArtCanvas = forwardRef<
   // Cleanup on unmount
   useEffect(() => {
     return () => stopAnimation();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const downloadPng = () => {
@@ -294,7 +295,7 @@ export const ChessArtCanvas = forwardRef<
     renderAtMove(n);
   };
 
-  useImperativeHandle(ref, () => ({ downloadPng, play, pause, seekTo }), [pgn, format, style]);
+  useImperativeHandle(ref, () => ({ downloadPng, play, pause, seekTo }));
 
   return (
     <div className="relative">
