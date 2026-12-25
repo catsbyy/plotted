@@ -93,10 +93,12 @@ export type PosterMeta = {
   white?: string;
   black?: string;
   result?: string;
-  date?: string;
   termination?: string;
   movesText?: string;
 };
+
+// full: header, footer with the moves and legend; noMoves: one column aligned to the board; none: board only
+export type TextMode = "full" | "noMoves" | "none";
 
 export type ArtStyle = "neon" | "ink" | "blueprint" | "watercolor" | "mono" | "retro";
 
@@ -117,9 +119,9 @@ export function formatDimensions(format: Format): { width: number; height: numbe
 export type DrawOptions = {
   width: number;
   height: number;
-  padding?: number;
   style?: ArtStyle; // default "neon"
-  poster?: PosterMeta;
+  poster: PosterMeta;
+  textMode: TextMode;
   moveLimit?: number; // if set, only draw the first N moves
 };
 
@@ -535,23 +537,19 @@ export function squareToCenter(square: string, boardX: number, boardY: number, s
   };
 }
 
-// Board layout geometry. hasPoster controls whether header/footer space is reserved.
-// Must stay in sync with drawChessArt's own layout calculations.
-export function getBoardGeometry(
-  width: number,
-  height: number,
-  hasPoster: boolean
-): { x0: number; y0: number; squareSize: number; boardSize: number; margin: number } {
+// Board layout geometry. The text mode controls how much header/footer space is reserved.
+export function getBoardGeometry(width: number, height: number, textMode: TextMode) {
   const minDim = Math.min(width, height);
   const margin = Math.round(minDim * 0.06);
-  const headerH = hasPoster ? Math.round(minDim * 0.16) : 0;
-  const footerH = hasPoster ? Math.round(minDim * 0.23) : 0;
+  const headerH = textMode === "none" ? 0 : Math.round(minDim * 0.16);
+  // The full footer fits the whole movetext, the noMoves one only a single legend line.
+  const footerH = { full: Math.round(minDim * 0.23), noMoves: Math.round(minDim * 0.065), none: 0 }[textMode];
   const availH = height - margin * 2 - headerH - footerH;
   const availW = width - margin * 2;
   const boardSize = Math.floor(Math.min(availW, availH));
   const x0 = Math.floor((width - boardSize) / 2);
   const y0 = margin + headerH + Math.floor((availH - boardSize) / 2);
-  return { x0, y0, squareSize: boardSize / 8, boardSize, margin };
+  return { x0, y0, squareSize: boardSize / 8, boardSize, margin, headerH, footerH };
 }
 
 function pieceWidth(piece: PieceType, squareSize: number) {
@@ -602,7 +600,14 @@ function fillBackground(ctx: CanvasRenderingContext2D, width: number, height: nu
   ctx.restore();
 }
 
-function drawBoard(ctx: CanvasRenderingContext2D, x0: number, y0: number, boardSize: number, tokens: StyleTokens) {
+function drawBoard(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  boardSize: number,
+  tokens: StyleTokens,
+  showLabels: boolean
+) {
   const squareSize = boardSize / 8;
 
   ctx.save();
@@ -629,25 +634,25 @@ function drawBoard(ctx: CanvasRenderingContext2D, x0: number, y0: number, boardS
     ctx.stroke();
   }
 
-  ctx.fillStyle = tokens.boardLabel;
-  ctx.font = sansFont(Math.max(10, Math.round(squareSize * 0.18)));
-  ctx.textBaseline = "top";
-  for (let f = 0; f < 8; f++) {
-    const file = String.fromCharCode("a".charCodeAt(0) + f);
-    ctx.fillText(file, x0 + f * squareSize + squareSize * 0.08, y0 + boardSize + squareSize * 0.08);
-  }
-  ctx.textBaseline = "middle";
-  for (let r = 0; r < 8; r++) {
-    const rank = String(8 - r);
-    ctx.fillText(rank, x0 - squareSize * 0.18, y0 + r * squareSize + squareSize * 0.5);
+  if (showLabels) {
+    ctx.fillStyle = tokens.boardLabel;
+    ctx.font = sansFont(Math.max(10, Math.round(squareSize * 0.18)));
+    ctx.textBaseline = "top";
+    for (let f = 0; f < 8; f++) {
+      const file = String.fromCharCode("a".charCodeAt(0) + f);
+      ctx.fillText(file, x0 + f * squareSize + squareSize * 0.08, y0 + boardSize + squareSize * 0.08);
+    }
+    ctx.textBaseline = "middle";
+    for (let r = 0; r < 8; r++) {
+      const rank = String(8 - r);
+      ctx.fillText(rank, x0 - squareSize * 0.18, y0 + r * squareSize + squareSize * 0.5);
+    }
   }
 
   ctx.strokeStyle = tokens.boardBorder;
   ctx.lineWidth = 2;
   ctx.strokeRect(x0 - 1, y0 - 1, boardSize + 2, boardSize + 2);
   ctx.restore();
-
-  return { squareSize };
 }
 
 // Draws a knight's curved move line using a pre-computed control point.
@@ -729,6 +734,134 @@ function drawPixelLine(
   ctx.restore();
 }
 
+type LegendIcon = "capture" | "castling" | "checkmate";
+
+// Draws an icon of the given size, vertically centred in a line of height lineH that starts at y.
+function drawLegendIcon(
+  ctx: CanvasRenderingContext2D,
+  icon: LegendIcon,
+  x: number,
+  y: number,
+  size: number,
+  lineH: number,
+  blur: number,
+  tokens: StyleTokens,
+  style: ArtStyle
+) {
+  const cx = x + size * 0.5;
+  const cy = y + lineH * 0.5;
+  ctx.save();
+  ctx.shadowBlur = blur;
+  if (icon === "capture") {
+    ctx.shadowColor = tokens.captureShadow(0.85);
+    ctx.fillStyle = tokens.captureFill(0.85);
+    if (style === "retro") {
+      const s = size * 0.68;
+      ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
+    } else {
+      ctx.beginPath();
+      ctx.arc(cx, cy, size * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (icon === "castling") {
+    ctx.shadowColor = tokens.castleShadow;
+    ctx.fillStyle = tokens.castleColour;
+    if (style === "retro") {
+      const s = size * 0.7;
+      ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
+    } else {
+      roundedRectPath(ctx, x + size * 0.15, y + lineH * 0.2, size * 0.7, size * 0.7, size * 0.28);
+      ctx.fill();
+    }
+  } else {
+    ctx.shadowColor = tokens.mateShadow;
+    ctx.fillStyle = tokens.mateColour;
+    drawStarShape(ctx, cx, cy, size * 0.45, size * 0.2, 10);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawGradientBar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  from: string,
+  to: string,
+  tokens: StyleTokens
+) {
+  const gradient = ctx.createLinearGradient(x, 0, x + w, 0);
+  gradient.addColorStop(0, from);
+  gradient.addColorStop(1, to);
+  roundedRectPath(ctx, x, y, w, h, h / 2);
+  ctx.fillStyle = gradient;
+  ctx.fill();
+  ctx.strokeStyle = tokens.boardBorder;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+const MONO_GRADIENT = ["rgba(20, 20, 20, 0.10)", "rgba(20, 20, 20, 0.88)"] as const;
+
+const LEGEND_ITEMS: [LegendIcon, string][] = [
+  ["capture", "Capture"],
+  ["castling", "Castling"],
+  ["checkmate", "Checkmate"],
+];
+
+// The legend as a single line: gradients on the left, move markers on the right.
+function drawLegendLine(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  centerY: number,
+  w: number,
+  fontSize: number,
+  tokens: StyleTokens,
+  style: ArtStyle
+) {
+  const barW = fontSize * 5;
+  const barH = Math.round(fontSize * 0.55);
+  const iconS = Math.round(fontSize * 0.95);
+  const innerGap = fontSize * 0.5;
+  const itemGap = fontSize * 1.3;
+
+  ctx.save();
+  ctx.font = sansFont(fontSize);
+  ctx.textBaseline = "middle";
+  const drawLabel = (text: string, at: number) => {
+    ctx.fillStyle = tokens.legendText;
+    ctx.fillText(text, at, centerY);
+    return ctx.measureText(text).width;
+  };
+
+  const [wOpen, wEnd, bOpen, bEnd] = PLAYER_GRADIENTS[style];
+  const bars: [string, string, string][] =
+    style === "mono"
+      ? [["Opening → Endgame", ...MONO_GRADIENT]]
+      : [
+          ["White", wOpen, wEnd],
+          ["Black", bOpen, bEnd],
+        ];
+  let left = x;
+  for (const [label, from, to] of bars) {
+    left += drawLabel(label, left) + innerGap;
+    drawGradientBar(ctx, left, centerY - barH / 2, barW, barH, from, to, tokens);
+    left += barW + itemGap;
+  }
+
+  const itemWidth = (label: string) => iconS + innerGap + ctx.measureText(label).width;
+  const itemsW = LEGEND_ITEMS.reduce((sum, [, label]) => sum + itemWidth(label), itemGap * (LEGEND_ITEMS.length - 1));
+  let right = x + w - itemsW;
+  for (const [icon, label] of LEGEND_ITEMS) {
+    drawLegendIcon(ctx, icon, right, centerY - iconS / 2, iconS, iconS, fontSize * 0.6, tokens, style);
+    drawLabel(label, right + iconS + innerGap);
+    right += itemWidth(label) + itemGap;
+  }
+  ctx.restore();
+}
+
 function drawLegend(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -787,15 +920,7 @@ function drawLegend(
     ctx.fillText("Opening → Endgame", x0, y0);
     y0 += labelSize + tightGap;
 
-    const monoGrad = ctx.createLinearGradient(x0, 0, x0 + barW, 0);
-    monoGrad.addColorStop(0, "rgba(20, 20, 20, 0.10)");
-    monoGrad.addColorStop(1, "rgba(20, 20, 20, 0.88)");
-    roundedRectPath(ctx, x0, y0, barW, barH, barH / 2);
-    ctx.fillStyle = monoGrad;
-    ctx.fill();
-    ctx.strokeStyle = tokens.boardBorder;
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    drawGradientBar(ctx, x0, y0, barW, barH, ...MONO_GRADIENT, tokens);
     y0 += barH + tightGap;
   } else {
     // Shared label above both gradient bars
@@ -815,30 +940,14 @@ function drawLegend(
     const gradBarW = barW - sideW;
 
     // White player bar
-    const whiteGrad = ctx.createLinearGradient(gradBarX, 0, gradBarX + gradBarW, 0);
-    whiteGrad.addColorStop(0, wOpen);
-    whiteGrad.addColorStop(1, wEnd);
-    roundedRectPath(ctx, gradBarX, y0, gradBarW, barH, barH / 2);
-    ctx.fillStyle = whiteGrad;
-    ctx.fill();
-    ctx.strokeStyle = tokens.boardBorder;
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    drawGradientBar(ctx, gradBarX, y0, gradBarW, barH, wOpen, wEnd, tokens);
     ctx.fillStyle = tokens.legendText;
     ctx.textBaseline = "middle";
     ctx.fillText("White", x0, y0 + barH / 2);
     y0 += barH + sectionGap;
 
     // Black player bar
-    const blackGrad = ctx.createLinearGradient(gradBarX, 0, gradBarX + gradBarW, 0);
-    blackGrad.addColorStop(0, bOpen);
-    blackGrad.addColorStop(1, bEnd);
-    roundedRectPath(ctx, gradBarX, y0, gradBarW, barH, barH / 2);
-    ctx.fillStyle = blackGrad;
-    ctx.fill();
-    ctx.strokeStyle = tokens.boardBorder;
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    drawGradientBar(ctx, gradBarX, y0, gradBarW, barH, bOpen, bEnd, tokens);
     ctx.fillStyle = tokens.legendText;
     ctx.textBaseline = "middle";
     ctx.fillText("Black", x0, y0 + barH / 2);
@@ -847,76 +956,40 @@ function drawLegend(
 
   // Items: Capture, Castling, Checkmate only
   const iconS = Math.max(10, Math.round(itemH * 0.7));
-  const iconX = x0;
   const textX = x0 + iconS + w * 0.06;
 
-  const drawItem = (yy: number, drawIcon: () => void, text: string) => {
-    ctx.save();
-    drawIcon();
+  ctx.textBaseline = "middle";
+  ctx.font = sansFont(labelSize);
+  for (const [icon, label] of LEGEND_ITEMS) {
+    drawLegendIcon(ctx, icon, x0, y0, iconS, itemH, Math.max(10, h * 0.16), tokens, style);
     ctx.fillStyle = tokens.legendText;
-    ctx.textBaseline = "middle";
-    ctx.font = sansFont(labelSize);
-    ctx.fillText(text, textX, yy + itemH / 2);
-    ctx.restore();
-  };
-
-  drawItem(
-    y0,
-    () => {
-      ctx.shadowBlur = Math.max(10, h * 0.16);
-      ctx.shadowColor = tokens.captureShadow(0.85);
-      ctx.fillStyle = tokens.captureFill(0.85);
-      if (style === "retro") {
-        const s = iconS * 0.68;
-        ctx.fillRect(iconX + (iconS - s) / 2, y0 + itemH * 0.5 - s / 2, s, s);
-      } else {
-        ctx.beginPath();
-        ctx.arc(iconX + iconS * 0.5, y0 + itemH * 0.5, iconS * 0.34, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.shadowBlur = 0;
-    },
-    "Capture"
-  );
-  y0 += itemH;
-
-  drawItem(
-    y0,
-    () => {
-      ctx.shadowBlur = Math.max(10, h * 0.16);
-      ctx.shadowColor = tokens.castleShadow;
-      ctx.fillStyle = tokens.castleColour;
-      if (style === "retro") {
-        const s = iconS * 0.7;
-        ctx.fillRect(iconX + (iconS - s) / 2, y0 + itemH * 0.5 - s / 2, s, s);
-      } else {
-        roundedRectPath(ctx, iconX + iconS * 0.15, y0 + itemH * 0.2, iconS * 0.7, iconS * 0.7, iconS * 0.28);
-        ctx.fill();
-      }
-      ctx.shadowBlur = 0;
-    },
-    "Castling"
-  );
-  y0 += itemH;
-
-  drawItem(
-    y0,
-    () => {
-      const cx = iconX + iconS * 0.5;
-      const cy = y0 + itemH * 0.5;
-      const r1 = iconS * 0.45;
-      const r2 = iconS * 0.2;
-      ctx.shadowBlur = Math.max(10, h * 0.16);
-      ctx.shadowColor = tokens.mateShadow;
-      ctx.fillStyle = tokens.mateColour;
-      drawStarShape(ctx, cx, cy, r1, r2, 10);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-    },
-    "Checkmate"
-  );
+    ctx.fillText(label, textX, y0 + itemH / 2);
+    y0 += itemH;
+  }
 
   ctx.restore();
+}
+
+// Sets the font to the largest size (down to minSize) at which the text fits, and returns the text,
+// shortened with an ellipsis if it doesn't fit even then.
+function fitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxW: number,
+  size: number,
+  minSize: number,
+  weight?: 600
+): string {
+  let fontSize = size;
+  ctx.font = sansFont(fontSize, weight);
+  while (ctx.measureText(text).width > maxW && fontSize > minSize) {
+    fontSize -= 1;
+    ctx.font = sansFont(fontSize, weight);
+  }
+  if (ctx.measureText(text).width <= maxW) return text;
+  const chars = Array.from(text);
+  while (chars.length > 0 && ctx.measureText(chars.join("") + "…").width > maxW) chars.pop();
+  return chars.join("").trimEnd() + "…";
 }
 
 function drawPosterText(
@@ -924,6 +997,7 @@ function drawPosterText(
   width: number,
   height: number,
   meta: PosterMeta,
+  header: { x: number; y: number; w: number },
   margin: number,
   headerH: number,
   footerH: number,
@@ -937,48 +1011,33 @@ function drawPosterText(
   const white = meta.white ?? "White";
   const black = meta.black ?? "Black";
   const result = meta.result ?? "*";
-  const date = meta.date ?? "";
   const termination = meta.termination ?? "";
   const movesText = meta.movesText ?? "";
 
-  const leftX = margin;
-  const topY = margin;
-  const maxTitleW = width - margin * 2;
+  const { x: leftX, y: topY, w: maxTitleW } = header;
   const defaultTitleSize = Math.max(18, Math.round(base * 0.03));
   const minTitleSize = Math.max(14, Math.round(base * 0.018));
 
-  let titleFontSize = defaultTitleSize;
-  ctx.font = sansFont(titleFontSize, 600);
-  while (ctx.measureText(title).width > maxTitleW && titleFontSize > minTitleSize) {
-    titleFontSize -= 1;
-    ctx.font = sansFont(titleFontSize, 600);
-  }
-
-  let displayTitle = title;
-  if (ctx.measureText(displayTitle).width > maxTitleW) {
-    while (ctx.measureText(displayTitle + "…").width > maxTitleW && displayTitle.length > 0) {
-      displayTitle = displayTitle.slice(0, -1);
-    }
-    displayTitle = displayTitle.trimEnd() + "…";
-  }
-
+  const displayTitle = fitText(ctx, title, maxTitleW, defaultTitleSize, minTitleSize, 600);
   ctx.fillStyle = tokens.titleColour;
   ctx.textBaseline = "top";
   ctx.fillText(displayTitle, leftX, topY);
 
   ctx.fillStyle = tokens.subtitleColour;
-  ctx.font = sansFont(Math.max(12, Math.round(base * 0.016)));
-  const subLine = [subtitle, date].filter(Boolean).join(" • ");
-  if (subLine) ctx.fillText(subLine, leftX, topY + base * 0.038);
+  if (subtitle) {
+    const subtitleSize = Math.max(12, Math.round(base * 0.016));
+    const displaySubtitle = fitText(ctx, subtitle, maxTitleW, subtitleSize, Math.max(11, Math.round(base * 0.012)));
+    ctx.fillText(displaySubtitle, leftX, topY + base * 0.038);
+  }
 
   const playersY = topY + headerH * 0.54;
   const chipH = Math.max(22, Math.round(headerH * 0.22));
   const chipPadX = Math.round(chipH * 0.45);
   const chipGap = Math.round(chipH * 0.32);
 
-  const whiteLabel = `White: ${white}`;
-  const blackLabel = `Black: ${black}`;
-  ctx.font = sansFont(Math.max(12, Math.round(chipH * 0.45)), 600);
+  const chipFontSize = Math.max(12, Math.round(chipH * 0.45));
+  const labels = [white && `White: ${white}`, black && `Black: ${black}`].filter(Boolean);
+  ctx.font = sansFont(chipFontSize, 600);
 
   const chipY = playersY;
   const drawChip = (x: number, label: string) => {
@@ -997,15 +1056,24 @@ function drawPosterText(
     return w;
   };
 
-  const w1 = drawChip(leftX, whiteLabel);
-  drawChip(leftX + w1 + chipGap, blackLabel);
+  // Names too long to sit side by side get an equal share of the row
+  const labelsMaxW = maxTitleW - chipPadX * 2 * labels.length - chipGap * (labels.length - 1);
+  const labelsW = labels.reduce((sum, label) => sum + ctx.measureText(label).width, 0);
+  let chipX = leftX;
+  for (const label of labels) {
+    const text =
+      labelsW > labelsMaxW ? fitText(ctx, label, labelsMaxW / labels.length, chipFontSize, chipFontSize, 600) : label;
+    chipX += drawChip(chipX, text) + chipGap;
+  }
 
   const footerY = height - margin - footerH + Math.round(footerH * 0.14);
   ctx.fillStyle = tokens.footerPrimaryColour;
   ctx.textBaseline = "top";
-  ctx.font = sansFont(Math.max(12, Math.round(base * 0.016)), 600);
-  const footerLine = termination ? termination : result || "";
-  if (footerLine) ctx.fillText(footerLine, margin, footerY);
+  const footerLine = termination || result;
+  if (footerLine) {
+    const footerSize = Math.max(12, Math.round(base * 0.016));
+    ctx.fillText(fitText(ctx, footerLine, footerMaxW, footerSize, footerSize, 600), margin, footerY);
+  }
 
   ctx.fillStyle = tokens.footerBodyColour;
   ctx.font = sansFont(Math.max(10, Math.round(base * 0.0125)));
@@ -1168,11 +1236,8 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
   const width = Math.max(256, Math.floor(options.width));
   const height = Math.max(256, Math.floor(options.height));
   const minDim = Math.min(width, height);
-  const meta = options.poster;
-  const margin = options.padding ?? Math.round(minDim * 0.06);
-  const headerH = meta ? Math.round(minDim * 0.16) : 0;
-  // Give the poster footer extra height to fit the full movetext.
-  const footerH = meta ? Math.round(minDim * 0.23) : 0;
+  const { poster: meta, textMode } = options;
+  const { x0, y0, squareSize, boardSize, margin, headerH, footerH } = getBoardGeometry(width, height, textMode);
 
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -1186,14 +1251,14 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
 
   fillBackground(ctx, width, height, tokens);
 
-  const availableH = height - margin * 2 - headerH - footerH;
-  const availableW = width - margin * 2;
-  const boardSize = Math.floor(Math.min(availableW, availableH));
-  const x0 = Math.floor((width - boardSize) / 2);
-  const y0 = margin + headerH + Math.floor((availableH - boardSize) / 2);
-  const { squareSize } = drawBoard(ctx, x0, y0, boardSize, tokens);
+  drawBoard(ctx, x0, y0, boardSize, tokens, textMode !== "none");
 
-  if (meta) {
+  if (textMode === "noMoves") {
+    const header = { x: x0, y: y0 - headerH, w: boardSize };
+    drawPosterText(ctx, width, height, meta, header, margin, headerH, footerH, boardSize, tokens);
+    const fontSize = Math.max(10, Math.round(minDim * 0.0125));
+    drawLegendLine(ctx, x0, y0 + boardSize + footerH - fontSize / 2, boardSize, fontSize, tokens, style);
+  } else if (textMode === "full") {
     const footerY = height - margin - footerH;
     const legendW = Math.round(minDim * 0.3);
     const gap = Math.round(minDim * 0.02);
@@ -1202,7 +1267,8 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
     const legendY = footerY + Math.round((footerH - legendH) / 2);
 
     const footerMaxW = width - margin * 2 - legendW - gap;
-    drawPosterText(ctx, width, height, meta, margin, headerH, footerH, footerMaxW, tokens);
+    const header = { x: margin, y: margin, w: width - margin * 2 };
+    drawPosterText(ctx, width, height, meta, header, margin, headerH, footerH, footerMaxW, tokens);
     drawLegend(ctx, legendX, legendY, legendW, legendH, tokens, style);
   }
 
@@ -1305,19 +1371,18 @@ export function drawChessArt(canvas: HTMLCanvasElement, moves: Move[], options: 
   ctx.fillRect(x0, y0, boardSize, boardSize);
   ctx.restore();
 
-  if (meta) {
-    ctx.save();
-    ctx.strokeStyle = tokens.posterBorderColour;
-    ctx.lineWidth = Math.max(2, Math.round(minDim * 0.003));
-    roundedRectPath(
-      ctx,
-      margin * 0.35,
-      margin * 0.35,
-      width - margin * 0.7,
-      height - margin * 0.7,
-      Math.round(minDim * 0.03)
-    );
-    ctx.stroke();
-    ctx.restore();
-  }
+  // Frame
+  ctx.save();
+  ctx.strokeStyle = tokens.posterBorderColour;
+  ctx.lineWidth = Math.max(2, Math.round(minDim * 0.003));
+  roundedRectPath(
+    ctx,
+    margin * 0.35,
+    margin * 0.35,
+    width - margin * 0.7,
+    height - margin * 0.7,
+    Math.round(minDim * 0.03)
+  );
+  ctx.stroke();
+  ctx.restore();
 }

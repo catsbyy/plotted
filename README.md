@@ -55,6 +55,7 @@ Turn any chess game into a poster. Import a game or paste a PGN, pick a style, d
   - Opening
   - Result
   - Full move notation
+- **Custom text** — edit the title, player names and caption, hide the move list, or remove all text for a clean graphic
 
 ---
 

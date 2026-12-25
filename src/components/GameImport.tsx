@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { inputCls } from "@/components/ui";
 import {
   createGamePager,
   fetchLichessGame,
@@ -12,9 +13,6 @@ import {
   type GameSummary,
   type Site,
 } from "@/lib/gameImport";
-
-const inputCls =
-  "h-9 w-full min-w-0 rounded-lg border border-zinc-200 bg-white/80 px-3 text-xs text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10 dark:border-white/10 dark:bg-black/30 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:ring-indigo-500/20";
 
 const buttonCls =
   "h-9 shrink-0 rounded-lg bg-zinc-900 px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100";

@@ -3,7 +3,10 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChessArtCanvas, type ChessArtCanvasHandle } from "@/components/ChessArtCanvas";
 import { GameImport } from "@/components/GameImport";
-import { parsePgn, type ArtStyle, type Format } from "@/lib/chessArt";
+import { PosterTextEditor } from "@/components/PosterTextEditor";
+import { ChevronIcon, selectCls } from "@/components/ui";
+import { parsePgn, parsePgnTags, type ArtStyle, type Format, type TextMode } from "@/lib/chessArt";
+import { defaultPosterText, type PosterText } from "@/lib/posterText";
 
 const SAMPLE_GAMES: { label: string; pgn: string }[] = [
   {
@@ -71,6 +74,12 @@ Rd8# 1-0`,
   },
 ];
 
+// Whether two PGNs describe the same game, so that fixing a move keeps the customized poster text.
+const isSameGame = (a: string, b: string) => {
+  const [x, y] = [parsePgnTags(a), parsePgnTags(b)];
+  return ["Event", "Site", "Date", "White", "Black"].every((tag) => x[tag] === y[tag]);
+};
+
 type Theme = "dark" | "light";
 
 // The class on <html> is the source of truth: an inline script in layout.tsx sets it before first paint.
@@ -81,9 +90,6 @@ const subscribeToTheme = (onChange: () => void) => {
 };
 const getTheme = (): Theme => (document.documentElement.classList.contains("light") ? "light" : "dark");
 const getServerTheme = (): Theme => "dark";
-
-const selectCls =
-  "rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800 shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10 dark:border-white/10 dark:bg-white/5 dark:text-zinc-100 dark:focus:ring-indigo-500/20";
 
 const SunIcon = () => (
   <svg
@@ -152,6 +158,8 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
   const theme = useSyncExternalStore(subscribeToTheme, getTheme, getServerTheme);
   const [format, setFormat] = useState<Format>("square");
   const [style, setStyle] = useState<ArtStyle>("neon");
+  const [customText, setCustomText] = useState<Partial<PosterText>>({}); // only the fields the user edited
+  const [textMode, setTextMode] = useState<TextMode>("full");
   const [pgnHelpOpen, setPgnHelpOpen] = useState(false);
 
   // Playback state
@@ -166,13 +174,27 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
     document.documentElement.classList.toggle("light", next === "light");
   };
 
-  const { movesCount, error } = useMemo<{ movesCount: number; error: string | null }>(() => {
+  const { movesCount, defaultText, error } = useMemo<{
+    movesCount: number;
+    defaultText: PosterText | null;
+    error: string | null;
+  }>(() => {
     try {
-      return { movesCount: parsePgn(pgn).moves.length, error: null };
+      const game = parsePgn(pgn);
+      return { movesCount: game.moves.length, defaultText: defaultPosterText(game), error: null };
     } catch (e) {
-      return { movesCount: 0, error: e instanceof Error ? e.message : "Failed to parse PGN." };
+      return { movesCount: 0, defaultText: null, error: e instanceof Error ? e.message : "Failed to parse PGN." };
     }
   }, [pgn]);
+
+  const text = useMemo(() => defaultText && { ...defaultText, ...customText }, [defaultText, customText]);
+
+  // Loads another game, whose poster must not inherit the text of the previous one
+  const loadGame = (next: string) => {
+    if (next === pgn) return;
+    setPgn(next);
+    setCustomText({});
+  };
 
   // Reset playback when PGN/format/style changes (the canvas stops its own animation)
   const [rendered, setRendered] = useState({ pgn, format, style });
@@ -226,7 +248,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
 
         <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[420px_1fr]">
           <section className="rounded-2xl border border-white/10 bg-white/70 p-4 shadow-sm backdrop-blur dark:bg-white/5">
-            <GameImport pgn={pgn} onImport={setPgn} />
+            <GameImport pgn={pgn} onImport={loadGame} />
 
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-sm font-semibold tracking-tight">PGN</h2>
@@ -237,7 +259,11 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
 
             <textarea
               value={pgn}
-              onChange={(e) => setPgn(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (isSameGame(pgn, next)) setPgn(next);
+                else loadGame(next);
+              }}
               spellCheck={false}
               className="mt-3 h-64 w-full resize-none rounded-xl border border-zinc-200 bg-white/80 px-3 py-2 font-mono text-xs leading-5 text-zinc-900 outline-none ring-0 placeholder:text-zinc-400 focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/10 dark:border-white/10 dark:bg-black/30 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:ring-indigo-500/20"
               placeholder="Paste PGN here…"
@@ -249,21 +275,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                 onClick={() => setPgnHelpOpen((v) => !v)}
                 className="flex items-center gap-1 text-xs text-zinc-500 transition hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200"
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="12"
-                  height="12"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  className={`transition-transform duration-200 ${pgnHelpOpen ? "rotate-90" : ""}`}
-                  aria-hidden="true"
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M7.293 4.293a1 1 0 011.414 0L14 9.586a1 1 0 010 1.414L8.707 15.707a1 1 0 01-1.414-1.414L11.586 11H3a1 1 0 110-2h8.586L7.293 5.707a1 1 0 010-1.414z"
-                    clipRule="evenodd"
-                  />
-                </svg>
+                <ChevronIcon open={pgnHelpOpen} />
                 How to export your PGN
               </button>
 
@@ -297,7 +309,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                 <button
                   key={game.label}
                   type="button"
-                  onClick={() => setPgn(game.pgn)}
+                  onClick={() => loadGame(game.pgn)}
                   className="rounded-full border border-black/10 bg-black/5 px-3 py-1 text-xs text-zinc-500 transition hover:border-black/20 hover:text-zinc-700 dark:border-white/10 dark:bg-white/5 dark:text-zinc-400 dark:hover:border-white/20 dark:hover:text-zinc-200"
                 >
                   {game.label}
@@ -328,6 +340,17 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                   </select>
                 </div>
               </div>
+
+              {text && (
+                <PosterTextEditor
+                  text={text}
+                  mode={textMode}
+                  customized={Object.keys(customText).length > 0}
+                  onTextChange={(key, value) => setCustomText((prev) => ({ ...prev, [key]: value }))}
+                  onModeChange={setTextMode}
+                  onReset={() => setCustomText({})}
+                />
+              )}
 
               {/* Playback controls */}
               {movesCount > 0 && (
@@ -399,6 +422,8 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                 pgn={pgn}
                 format={format}
                 style={style}
+                text={text}
+                textMode={textMode}
                 onMoveChange={(n) => setPlaybackMove(n)}
                 onPlayEnd={() => {
                   setIsPlaying(false);
