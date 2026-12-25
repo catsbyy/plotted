@@ -48,7 +48,8 @@ Turn any chess game into a poster. Import a game or paste a PGN, pick a style, d
 - **3 export formats** — Square (2048×2048), Portrait (A4 print), Landscape (wallpaper)
 - **Move visualisation** — line weight and colour encode piece type and game phase
 - **Special markers** — captures, castling, and checkmate highlighted distinctly
-- **High-res PNG export** — render at full resolution, download instantly
+- **High-res PNG export** — download at full resolution, or at double size for print
+- **Copy & share** — put the poster on the clipboard or send it to another app, where the browser supports it
 
 - **Poster mode** includes:
   - Player names
@@ -64,7 +65,7 @@ Turn any chess game into a poster. Import a game or paste a PGN, pick a style, d
 1. **Add a game** — paste a Chess.com or Lichess link, find a game by username, or paste a PGN
 2. **Choose a style and format** — experiment with visual themes and output shapes
 3. **Play the game** — watch moves unfold as an animation
-4. **Download** — click _Download PNG_ to save the full-resolution artwork
+4. **Download** — click _Download PNG_ to save the full-resolution artwork, or copy / share the image
 
 ---
 

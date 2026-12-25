@@ -2,12 +2,13 @@
 
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChessArtCanvas, type ChessArtCanvasHandle } from "@/components/ChessArtCanvas";
+import { ExportControls } from "@/components/ExportControls";
 import { GameImport } from "@/components/GameImport";
 import { PlaybackControls } from "@/components/PlaybackControls";
 import { PosterTextEditor } from "@/components/PosterTextEditor";
 import { StylePicker } from "@/components/StylePicker";
 import { selectCls } from "@/components/ui";
-import { parsePgn, parsePgnTags, type ArtStyle, type Format, type Move, type TextMode } from "@/lib/chessArt";
+import { parsePgn, parsePgnTags, type ArtStyle, type Format, type ParsedGame, type TextMode } from "@/lib/chessArt";
 import { defaultPosterText, type PosterText } from "@/lib/posterText";
 
 const SAMPLE_GAMES: { label: string; pgn: string }[] = [
@@ -161,6 +162,7 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
   const [format, setFormat] = useState<Format>("square");
   const [style, setStyle] = useState<ArtStyle>("neon");
   const [customText, setCustomText] = useState<Partial<PosterText>>({}); // only the fields the user edited
+  const [printSize, setPrintSize] = useState(false); // download at double resolution
   const [textMode, setTextMode] = useState<TextMode>("full");
 
   // Playback state
@@ -175,21 +177,23 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
     document.documentElement.classList.toggle("light", next === "light");
   };
 
-  const { moves, defaultText, error } = useMemo<{
-    moves: Move[] | null;
+  const { game, defaultText, error } = useMemo<{
+    game: ParsedGame | null;
     defaultText: PosterText | null;
     error: string | null;
   }>(() => {
     try {
       const game = parsePgn(pgn);
-      return { moves: game.moves, defaultText: defaultPosterText(game), error: null };
+      return { game, defaultText: defaultPosterText(game), error: null };
     } catch (e) {
-      return { moves: null, defaultText: null, error: e instanceof Error ? e.message : "Failed to parse PGN." };
+      return { game: null, defaultText: null, error: e instanceof Error ? e.message : "Failed to parse PGN." };
     }
   }, [pgn]);
 
-  const movesCount = moves?.length ?? 0;
+  const movesCount = game?.moves.length ?? 0;
   const text = useMemo(() => defaultText && { ...defaultText, ...customText }, [defaultText, customText]);
+
+  const poster = game && text && { game, format, style, text, textMode };
 
   // Loads another game, whose poster must not inherit the text of the previous one
   const loadGame = (next: string) => {
@@ -276,9 +280,9 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
             </div>
 
             <div className="mt-4 flex flex-col gap-3">
-              <StylePicker moves={moves} value={style} onChange={setStyle} />
+              <StylePicker moves={game?.moves ?? null} value={style} onChange={setStyle} />
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor="poster-format" className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
                   Format
                 </label>
@@ -292,6 +296,18 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                   <option value="portrait">Portrait (A4 print)</option>
                   <option value="landscape">Landscape (wallpaper)</option>
                 </select>
+                <label
+                  title="Downloads the PNG at double resolution"
+                  className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300"
+                >
+                  <input
+                    type="checkbox"
+                    checked={printSize}
+                    onChange={(e) => setPrintSize(e.target.checked)}
+                    className="accent-indigo-500"
+                  />
+                  Print size (2×)
+                </label>
               </div>
 
               {text && (
@@ -305,17 +321,8 @@ Kg5 Qg2+ 35. Rg4 fxg4 36. Qf7 Qc6 37. b5 Qd7 38. Rxd6 Qxd6 0-1`);
                 />
               )}
 
-              {/* Download */}
-              <button
-                type="button"
-                onClick={() => canvasRef.current?.downloadPng()}
-                disabled={!!error}
-                className="inline-flex h-10 w-full items-center justify-center rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 sm:w-auto"
-              >
-                Download PNG
-              </button>
+              <ExportControls poster={poster} scale={printSize ? 2 : 1} />
             </div>
-
           </section>
 
           <section className="rounded-2xl border border-white/10 bg-white/70 p-4 shadow-sm backdrop-blur dark:bg-white/5">

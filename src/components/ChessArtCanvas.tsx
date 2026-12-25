@@ -16,7 +16,6 @@ import {
 import { buildPosterMeta, defaultPosterText, type PosterText } from "@/lib/posterText";
 
 export type ChessArtCanvasHandle = {
-  downloadPng: () => void;
   play: (from: number, speed: number) => void;
   pause: () => void;
   seekTo: (n: number) => void;
@@ -198,38 +197,6 @@ export const ChessArtCanvas = forwardRef<
     return () => stopAnimation();
   }, []);
 
-  const downloadPng = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    let fresh: ReturnType<typeof parsePgn>;
-    try {
-      fresh = parsePgn(pgn);
-      drawChessArt(canvas, fresh.moves, buildPosterOptions(fresh));
-    } catch {
-      return;
-    }
-
-    const { white, black } = textRef.current ?? defaultPosterText(fresh);
-    const slug = (name: string) => name.trim().toLowerCase().replace(/[\s\\/:*?"<>|]+/g, "-");
-    const whiteSlug = slug(white) || "white";
-    const blackSlug = slug(black) || "black";
-    const year = (fresh.tags.Date ?? fresh.tags.UTCDate ?? "").slice(0, 4).replace("????", "") || null;
-    const parts = ["plotted", `${whiteSlug}-vs-${blackSlug}`, year, format, style].filter(Boolean);
-    const filename = `${parts.join("-")}.png`;
-
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    }, "image/png");
-  };
-
   const play = (from: number, speed: number) => {
     stopAnimation();
     isPlayingRef.current = true;
@@ -246,7 +213,7 @@ export const ChessArtCanvas = forwardRef<
     renderAtMove(n);
   };
 
-  useImperativeHandle(ref, () => ({ downloadPng, play, pause, seekTo }));
+  useImperativeHandle(ref, () => ({ play, pause, seekTo }));
 
   return (
     <div className="relative">

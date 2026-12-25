@@ -180,6 +180,11 @@ export type StyleTokens = {
 
 const FONT_STACK = "ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial";
 
+// Width of the thinnest lines: 1px at the regular poster sizes, thicker in enlarged exports to look the same.
+function hairline(ctx: CanvasRenderingContext2D): number {
+  return Math.max(1, Math.round(Math.min(ctx.canvas.width, ctx.canvas.height) / 2048));
+}
+
 function sansFont(size: number, weight?: 600): string {
   return weight ? `${weight} ${size}px ${FONT_STACK}` : `${size}px ${FONT_STACK}`;
 }
@@ -619,7 +624,7 @@ function drawBoard(
   }
 
   ctx.strokeStyle = tokens.boardGrid;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = hairline(ctx);
   for (let i = 0; i <= 8; i++) {
     const p = x0 + i * squareSize;
     ctx.beginPath();
@@ -650,7 +655,7 @@ function drawBoard(
   }
 
   ctx.strokeStyle = tokens.boardBorder;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2 * hairline(ctx);
   ctx.strokeRect(x0 - 1, y0 - 1, boardSize + 2, boardSize + 2);
   ctx.restore();
 }
@@ -799,7 +804,7 @@ function drawGradientBar(
   ctx.fillStyle = gradient;
   ctx.fill();
   ctx.strokeStyle = tokens.boardBorder;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = hairline(ctx);
   ctx.stroke();
 }
 
@@ -876,7 +881,7 @@ function drawLegend(
   ctx.fillStyle = tokens.legendBg;
   ctx.fill();
   ctx.strokeStyle = tokens.legendBorder;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = hairline(ctx);
   ctx.stroke();
 
   // Auto-scale legend typography so all items fit without overlap.
@@ -1047,7 +1052,7 @@ function drawPosterText(
     ctx.fillStyle = tokens.chipBg;
     ctx.fill();
     ctx.strokeStyle = tokens.chipBorder;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = hairline(ctx);
     ctx.stroke();
     ctx.fillStyle = tokens.chipText;
     ctx.textBaseline = "middle";
